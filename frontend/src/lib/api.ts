@@ -1,5 +1,7 @@
 import { getSavedAccessToken, supabase } from '@/lib/supabase';
 import type {
+  FocusSessionRequest,
+  FocusSessionResponse,
   HealthCheckResponse,
   HealthCheckResult,
   LbpAssessment,
@@ -208,4 +210,30 @@ export async function createLbpAssessment(input: LbpAssessmentRequest): Promise<
     created_at: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
     recommended_exercises: recommended.length > 0 ? recommended : undefined,
   };
+}
+
+/**
+ * Fitur 4 — POST /api/focus-sessions.
+ * Mengirim log sesi fokus (duration_min, good_posture_pct, slouch_count,
+ * break_completed, stretch_minutes) dan mengembalikan FocusSessionResponse beserta streak.
+ */
+export async function createFocusSession(
+  input: FocusSessionRequest,
+): Promise<FocusSessionResponse> {
+  const sanitizedPayload: FocusSessionRequest = {
+    duration_min: Math.min(1440, Math.max(0, Math.round(input.duration_min))),
+    good_posture_pct: Number(Math.min(100, Math.max(0, input.good_posture_pct)).toFixed(2)),
+    slouch_count: Math.max(0, Math.round(input.slouch_count)),
+    break_completed: Boolean(input.break_completed),
+    stretch_minutes:
+      input.stretch_minutes !== undefined
+        ? Math.min(1440, Math.max(0, Math.round(input.stretch_minutes)))
+        : undefined,
+  };
+
+  return apiClient<FocusSessionResponse>('/api/focus-sessions', {
+    method: 'POST',
+    body: JSON.stringify(sanitizedPayload),
+    timeoutMs: 15000,
+  });
 }

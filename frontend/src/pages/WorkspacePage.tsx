@@ -5,15 +5,20 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Flame,
   KeyRound,
   ShieldCheck,
+  TimerReset,
   UserCheck,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { ActiveBreakModal } from '@/components/ActiveBreakModal';
+import { AdaptiveTimer } from '@/components/AdaptiveTimer';
 import { HealthStatusCard } from '@/components/HealthStatusCard';
 import { PostureCam } from '@/components/PostureCam';
 import { TopNavbar } from '@/components/layout/TopNavbar';
+import { LbpProfileSummary } from '@/components/lbp/LbpProfileSummary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -35,6 +40,9 @@ export function WorkspacePage() {
   const user = useAppStore((state) => state.user);
   const accessToken = useAppStore((state) => state.accessToken);
   const authProvider = useAppStore((state) => state.authProvider);
+  const dailyStreak = useAppStore((state) => state.dailyStreak);
+  const lastFocusSession = useAppStore((state) => state.lastFocusSession);
+
   const { backendHealth, isCheckingHealth, refreshHealth } = useBackendHealth(true);
   const latestAssessment = useLbpStore((state) => state.latestAssessment);
   const assessment = resolveOwnAssessment(latestAssessment, user?.id);
@@ -59,15 +67,15 @@ export function WorkspacePage() {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold text-slate-900">
-              Live Workspace — Posture Guard
+              Live Workspace — Posture &amp; Focus Timer
             </h1>
             <p className="mt-1 text-sm leading-relaxed text-slate-600">
-              Pantau postur duduk secara real-time 100% di browser tanpa mengirim video ke server.
+              Pantau postur duduk 100% di browser dan kelola ritme fokus serta Active Break Anda.
             </p>
           </div>
           <Badge>
             <ShieldCheck className="h-3.5 w-3.5" />
-            Fitur 3 • AI Posture Guard
+            Fitur 3 &amp; 4 • Posture Guard + Adaptive Timer
           </Badge>
         </div>
 
@@ -92,11 +100,65 @@ export function WorkspacePage() {
         )}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7">
+          <div className="space-y-6 lg:col-span-7">
+            <AdaptiveTimer />
             <PostureCam />
           </div>
 
           <div className="space-y-6 lg:col-span-5">
+            {/* Kartu Daily Streak & Ringkasan Sesi Fokus Terakhir */}
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <TimerReset className="h-5 w-5 text-teal-600" />
+                    <CardTitle>Daily Streak &amp; Sesi Fokus</CardTitle>
+                  </div>
+                  <CardDescription>
+                    Tuntaskan Active Break untuk menjaga streak harian Anda.
+                  </CardDescription>
+                </div>
+                <Badge variant={dailyStreak > 0 ? 'success' : 'neutral'}>
+                  <Flame className="h-3.5 w-3.5" />
+                  <span className="tabular-nums">{dailyStreak} Hari</span>
+                </Badge>
+              </CardHeader>
+
+              <CardContent>
+                {lastFocusSession ? (
+                  <dl className="space-y-2 rounded-xl border border-emerald-200/70 bg-emerald-50/40 p-4 text-sm">
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-slate-600">Sesi terakhir</dt>
+                      <dd className="font-semibold tabular-nums text-slate-900">
+                        {lastFocusSession.duration_min} menit fokus
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-slate-600">Postur ergonomis</dt>
+                      <dd className="font-semibold tabular-nums text-emerald-700">
+                        {lastFocusSession.good_posture_pct.toFixed(1)}% ({lastFocusSession.slouch_count}x bungkuk)
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-slate-600">Status Active Break</dt>
+                      <dd className="font-medium text-slate-900">
+                        {lastFocusSession.break_completed
+                          ? `Selesai (+${lastFocusSession.stretch_minutes} mnt peregangan)`
+                          : 'Dilewati'}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4 text-xs leading-relaxed text-slate-500">
+                    Belum ada sesi fokus yang tersimpan pada sesi ini. Mulai timer fokus dan
+                    tuntaskan Active Break untuk mencatat progres pertama Anda.
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <LbpProfileSummary assessment={assessment} />
+
             <Card>
               <CardHeader className="pb-4">
                 <div className="flex items-center justify-between gap-2">
@@ -193,7 +255,7 @@ export function WorkspacePage() {
             </Card>
 
             <HealthStatusCard
-              variant="detailed"
+              variant="compact"
               health={backendHealth}
               isChecking={isCheckingHealth}
               onRefresh={() => void refreshHealth(true)}
@@ -201,6 +263,8 @@ export function WorkspacePage() {
           </div>
         </div>
       </main>
+
+      <ActiveBreakModal />
     </div>
   );
 }

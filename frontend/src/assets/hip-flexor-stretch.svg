@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <rect width="240" height="180" rx="20" fill="#F0FDFA" />
+  <circle cx="120" cy="92" r="64" fill="#CCFBF1" opacity="0.6" />
+  <!-- Lantai -->
+  <path d="M46 148h148" stroke="#CBD5E1" stroke-width="3" stroke-linecap="round" />
+  <!-- Kepala & torso tegak -->
+  <circle cx="118" cy="44" r="12" fill="#0D9488" />
+  <path d="M118 58v44" stroke="#0D9488" stroke-width="10" stroke-linecap="round" />
+  <!-- Tangan di pinggang / mengarah ke atas -->
+  <path d="M118 68l-18-18" stroke="#14B8A6" stroke-width="7" stroke-linecap="round" />
+  <path d="M118 68l18 16" stroke="#0F766E" stroke-width="7" stroke-linecap="round" />
+  <!-- Kaki depan menekuk (lunge) -->
+  <path d="M118 102l34 6v38" stroke="#0F172A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Kaki belakang meregangkan hip flexor -->
+  <path d="M118 102l-30 44h-16" stroke="#0F766E" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Panah dorongan pinggul ke depan -->
+  <path d="M84 96h20" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" />
+  <path d="M98 90l6 6-6 6" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
