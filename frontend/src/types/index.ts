@@ -77,7 +77,10 @@ export type PostureStatus =
 
 export interface PostureCalibration {
   thetaBase: number;
-  baseVerticalRatio: number;
+  /** Rasio leher tegak rata-rata saat kalibrasi: (midShoulder.y - midEar.y) / shoulderWidth. */
+  baseNeckRatio: number;
+  /** Lebar bahu tegak rata-rata saat kalibrasi (jarak Euclidean landmark 11-12, koordinat ternormalisasi). */
+  baseShoulderWidth: number;
   calibratedAt: string;
 }
 
