@@ -7,7 +7,6 @@ pengguna di profiles.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -19,12 +18,11 @@ from app.core.auth import get_current_user, get_user_client
 from app.core.db_errors import DB_DOWN, storage_error
 from app.schemas.auth import ErrorResponse
 from app.schemas.session import FocusSessionRequest, FocusSessionResponse, StreakInfo
-from app.services.streak_service import DEFAULT_STRETCH_MINUTES, next_streak
+from app.services.streak_service import DEFAULT_STRETCH_MINUTES, update_daily_streak
 
 router = APIRouter(prefix="/api/focus-sessions", tags=["Fokus & Active Break"])
 
 _SESSION_TABLE = "focus_sessions"
-_PROFILE_TABLE = "profiles"
 
 
 def _build_response(row: dict[str, Any], streak: StreakInfo) -> FocusSessionResponse:
@@ -39,59 +37,6 @@ def _build_response(row: dict[str, Any], streak: StreakInfo) -> FocusSessionResp
         created_at=row["created_at"],
         streak=streak,
     )
-
-
-async def _update_daily_streak(supabase: Client, user_id: str) -> StreakInfo:
-    """Perbarui profiles.daily_streak dengan aturan hari berurutan (tanggal UTC)."""
-    today = datetime.now(timezone.utc).date()
-    try:
-        profile = await run_in_threadpool(
-            lambda: supabase.table(_PROFILE_TABLE)
-            .select("daily_streak, last_active_date")
-            .eq("id", user_id)
-            .single()
-            .execute()
-        )
-    except APIError as exc:
-        raise storage_error(exc) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DB_DOWN) from exc
-
-    profile_data = profile.data or {}
-    current_streak = int(profile_data.get("daily_streak") or 0)
-    last_active_raw = profile_data.get("last_active_date")
-    last_active = date.fromisoformat(str(last_active_raw)) if last_active_raw else None
-    new_streak, changed = next_streak(current_streak, last_active, today)
-    if not changed:
-        return StreakInfo(daily_streak=current_streak, last_active_date=last_active, streak_updated=False)
-
-    try:
-        updated = await run_in_threadpool(
-            lambda: supabase.table(_PROFILE_TABLE)
-            .update(
-                {
-                    "daily_streak": new_streak,
-                    "last_active_date": today.isoformat(),
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
-                }
-            )
-            .eq("id", user_id)
-            .select("daily_streak, last_active_date")
-            .single()
-            .execute()
-        )
-    except APIError as exc:
-        raise storage_error(exc) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DB_DOWN) from exc
-
-    row = updated.data or {}
-    return StreakInfo(
-        daily_streak=int(row.get("daily_streak", new_streak)),
-        last_active_date=row.get("last_active_date"),
-        streak_updated=True,
-    )
-
 
 
 @router.post(
@@ -150,5 +95,5 @@ async def create_focus_session(
 
     streak = StreakInfo(daily_streak=0, last_active_date=None, streak_updated=False)
     if payload.break_completed:
-        streak = await _update_daily_streak(supabase, current_user["id"])
+        streak, _ = await update_daily_streak(supabase, current_user["id"])
     return _build_response(session_row, streak)

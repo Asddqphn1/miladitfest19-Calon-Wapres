@@ -23,6 +23,7 @@ class Settings:
         self.version: str = "1.0.0"
         self.supabase_url: str = (os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
         self.supabase_service_role_key: str = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+        self.gemini_api_key: str = (os.getenv("GEMINI_API_KEY") or "").strip()
         self.cors_origins: list[str] = self._parse_origins(os.getenv("CORS_ORIGINS"))
 
     @staticmethod
@@ -33,6 +34,10 @@ class Settings:
     @property
     def supabase_configured(self) -> bool:
         return bool(self.supabase_url and self.supabase_service_role_key)
+
+    @property
+    def gemini_configured(self) -> bool:
+        return bool(self.gemini_api_key)
 
 
 settings = Settings()

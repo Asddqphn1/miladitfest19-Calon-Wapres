@@ -37,6 +37,7 @@ _VALIDATION_MESSAGES = {
     "decimal_max_places": "maksimal {decimal_places} angka di belakang koma",
     "decimal_max_digits": "maksimal {max_digits} digit",
     "finite_number": "harus berupa angka yang valid",
+    "literal_error": "harus salah satu dari: {expected}",
     "bool_parsing": "harus berupa true atau false",
     "uuid_parsing": "harus berupa UUID yang valid",
     "json_invalid": "bukan JSON yang valid",
