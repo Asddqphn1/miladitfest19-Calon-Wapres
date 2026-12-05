@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core import errors
 from app.core.config import VERCEL_ORIGIN_REGEX, settings
-from app.routers import auth, lbp
+from app.routers import auth, lbp, sessions
 from app.schemas.auth import ErrorResponse
 from app.schemas.health import HealthResponse
 
@@ -36,6 +36,7 @@ app.add_middleware(
 errors.register_error_handlers(app)
 app.include_router(auth.router)
 app.include_router(lbp.router)
+app.include_router(sessions.router)
 
 
 @app.get("/", tags=["Health"], summary="Info API")

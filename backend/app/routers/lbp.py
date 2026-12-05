@@ -15,6 +15,7 @@ from postgrest.exceptions import APIError
 from supabase import Client
 
 from app.core.auth import get_current_user, get_user_client
+from app.core.db_errors import DB_DOWN, storage_error
 from app.schemas.auth import ErrorResponse
 from app.schemas.lbp import LbpAssessmentRequest, LbpAssessmentResponse, LbpRiskResult
 from app.services.lbp_calc import calculate_lbp_risk
@@ -22,34 +23,6 @@ from app.services.lbp_calc import calculate_lbp_risk
 router = APIRouter(prefix="/api/lbp-assessments", tags=["Skrining LBP"])
 
 _TABLE = "lbp_assessments"
-
-_DB_DOWN = "Layanan database tidak dapat dihubungi. Coba beberapa saat lagi."
-
-
-def _storage_error(exc: APIError) -> HTTPException:
-    """Terjemahkan error PostgREST menjadi HTTP status + pesan Indonesia (tanpa 500)."""
-    code = str(exc.code or "")
-    message = (exc.message or "").lower()
-    if code == "23503" or "foreign key" in message:
-        return HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=(
-                "Profil pengguna tidak ditemukan di database. "
-                "Silakan login ulang atau hubungi penyelenggara."
-            ),
-        )
-    if code == "42501" or "row-level security" in message:
-        return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Penyimpanan ditolak kebijakan RLS Supabase. Pastikan Anda login dengan "
-                "token yang valid dan kebijakan tabel lbp_assessments aktif."
-            ),
-        )
-    return HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Gagal menyimpan hasil skrining ke database. Coba beberapa saat lagi.",
-    )
 
 
 def _build_response(row: dict[str, Any], result: LbpRiskResult) -> LbpAssessmentResponse:
@@ -116,10 +89,10 @@ async def create_lbp_assessment(
             lambda: supabase.table(_TABLE).insert(row).select("*").single().execute()
         )
     except APIError as exc:
-        raise _storage_error(exc) from exc
+        raise storage_error(exc) from exc
     except Exception as exc:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_DB_DOWN
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DB_DOWN
         ) from exc
 
     data = response.data
@@ -160,10 +133,10 @@ async def get_latest_lbp_assessment(
             .execute()
         )
     except APIError as exc:
-        raise _storage_error(exc) from exc
+        raise storage_error(exc) from exc
     except Exception as exc:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_DB_DOWN
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DB_DOWN
         ) from exc
 
     rows = response.data or []
