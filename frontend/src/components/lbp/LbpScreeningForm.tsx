@@ -138,6 +138,20 @@ export function LbpScreeningForm({ onSubmit, submitError }: LbpScreeningFormProp
               </span>
             </div>
 
+            <figure className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+              <img
+                src="/reba-guide.jpg"
+                alt="Panduan visual REBA sederhana: posisi leher, punggung atas dan bahu, serta dukungan punggung bawah saat duduk"
+                width={1400}
+                height={788}
+                className="h-auto w-full"
+              />
+              <figcaption className="border-t border-slate-100 bg-slate-50/60 px-3.5 py-2 text-xs leading-relaxed text-slate-500">
+                Cocokkan posisi duduk Anda saat ini dengan gambar, lalu pilih opsi yang paling
+                mendekati di tiap pertanyaan.
+              </figcaption>
+            </figure>
+
             {REBA_QUESTIONS.map((question) => (
               <div key={question.id} className="space-y-2">
                 <Label>{question.title}</Label>
