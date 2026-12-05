@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { checkBackendHealth } from '@/lib/api';
+import { toast } from 'sonner';
+import { ApiClientError, checkBackendHealth, fetchAiCoachAdvice } from '@/lib/api';
 import {
   clearSavedAccessToken,
   getSavedDemoSession,
@@ -13,6 +14,8 @@ import {
 import type {
   AuthProviderMode,
   AuthUser,
+  CoachRequest,
+  CoachResponse,
   FocusSessionResponse,
   HealthCheckResult,
   PostureCalibration,
@@ -24,6 +27,7 @@ import {
   type LoginFormValues,
   type RegisterFormValues,
 } from '@/utils/authValidation';
+import { buildLocalCoachFallback, sanitizeCoachRequest } from '@/utils/coachFallback';
 import {
   FOCUS_DURATION_MS,
   getFocusDurationMs,
@@ -71,6 +75,12 @@ interface AppState {
   lastActiveDate: string | null;
   lastFocusSession: FocusSessionResponse | null;
 
+  coachAdvice: CoachResponse | null;
+  lastCoachRequest: Required<CoachRequest> | null;
+  isCoachLoading: boolean;
+  coachOfflineFallbackUsed: boolean;
+  coachError: string | null;
+
   initializeAuth: () => Promise<void>;
   loginWithEmail: (values: LoginFormValues) => Promise<AuthActionResult>;
   registerWithEmail: (values: RegisterFormValues) => Promise<AuthActionResult>;
@@ -94,6 +104,9 @@ interface AppState {
   triggerActiveBreak: () => void;
   snoozeActiveBreak: () => boolean;
   completeFocusSession: (session: FocusSessionResponse, addedSittingMinutes: number) => void;
+
+  requestCoachAdvice: (input: CoachRequest) => Promise<CoachResponse>;
+  clearCoachAdvice: () => void;
 }
 
 let authSubscriptionCleanup: (() => void) | null = null;
@@ -174,6 +187,12 @@ export const useAppStore = create<AppState>((set) => ({
   dailyStreak: 0,
   lastActiveDate: null,
   lastFocusSession: null,
+
+  coachAdvice: null,
+  lastCoachRequest: null,
+  isCoachLoading: false,
+  coachOfflineFallbackUsed: false,
+  coachError: null,
 
   initializeAuth: async () => {
     set({ isAuthInitializing: true });
@@ -521,6 +540,11 @@ export const useAppStore = create<AppState>((set) => ({
       dailyStreak: 0,
       lastActiveDate: null,
       lastFocusSession: null,
+      coachAdvice: null,
+      lastCoachRequest: null,
+      isCoachLoading: false,
+      coachOfflineFallbackUsed: false,
+      coachError: null,
       timerState: {
         status: 'IDLE',
         targetDurationMs: FOCUS_DURATION_MS,
@@ -757,6 +781,63 @@ export const useAppStore = create<AppState>((set) => ({
           snoozeCount: 0,
         },
       };
+    });
+  },
+
+  requestCoachAdvice: async (input) => {
+    const cleanInput = sanitizeCoachRequest(input);
+    set({
+      isCoachLoading: true,
+      coachError: null,
+      lastCoachRequest: cleanInput,
+    });
+
+    try {
+      const advice = await fetchAiCoachAdvice(cleanInput);
+      set({
+        coachAdvice: advice,
+        isCoachLoading: false,
+        coachOfflineFallbackUsed: false,
+        coachError: null,
+      });
+      return advice;
+    } catch (error) {
+      const localAdvice = buildLocalCoachFallback(cleanInput);
+      const currentProvider = useAppStore.getState().authProvider;
+
+      if (currentProvider === 'demo-local') {
+        set({
+          coachAdvice: localAdvice,
+          isCoachLoading: false,
+          coachOfflineFallbackUsed: true,
+          coachError: null,
+        });
+        return localAdvice;
+      }
+
+      const errorMessage =
+        error instanceof ApiClientError
+          ? error.message
+          : 'Server AI Coach belum merespons. Menampilkan analisis lokal sementara.';
+
+      toast.error(errorMessage);
+      set({
+        coachAdvice: localAdvice,
+        isCoachLoading: false,
+        coachOfflineFallbackUsed: true,
+        coachError: errorMessage,
+      });
+      return localAdvice;
+    }
+  },
+
+  clearCoachAdvice: () => {
+    set({
+      coachAdvice: null,
+      lastCoachRequest: null,
+      isCoachLoading: false,
+      coachOfflineFallbackUsed: false,
+      coachError: null,
     });
   },
 }));

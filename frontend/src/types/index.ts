@@ -133,3 +133,26 @@ export interface FocusSessionResponse {
   created_at: string;
   streak: StreakInfo;
 }
+
+/** Fitur 5 — AI Ergonomic Coach (POST /api/ai-coach). */
+export type CoachSource = 'ai' | 'fallback';
+
+export interface CoachRequest {
+  /** Durasi duduk harian (jam), 0-24, maks 1 desimal */
+  sitting_hours: number;
+  /** Persentase postur baik sesi terakhir (0-100), maks 2 desimal */
+  good_posture_pct?: number;
+  /** Jumlah peringatan membungkuk sesi terakhir */
+  slouch_count?: number;
+  /** Skala nyeri punggung bawah (0-10) */
+  pain_scale?: number;
+  /** Aktivitas fisik mingguan (MET-menit/minggu) */
+  weekly_met?: number;
+}
+
+export interface CoachResponse {
+  evaluation: string;
+  desk_fix: string;
+  recommended_exercise: string;
+  source: CoachSource;
+}

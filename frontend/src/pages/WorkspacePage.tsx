@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ActiveBreakModal } from '@/components/ActiveBreakModal';
 import { AdaptiveTimer } from '@/components/AdaptiveTimer';
+import { AiCoachCard } from '@/components/AiCoachCard';
 import { HealthStatusCard } from '@/components/HealthStatusCard';
 import { PostureCam } from '@/components/PostureCam';
 import { TopNavbar } from '@/components/layout/TopNavbar';
@@ -41,11 +42,24 @@ export function WorkspacePage() {
   const accessToken = useAppStore((state) => state.accessToken);
   const authProvider = useAppStore((state) => state.authProvider);
   const dailyStreak = useAppStore((state) => state.dailyStreak);
+  const dailySittingMinutes = useAppStore((state) => state.dailySittingMinutes);
+  const goodPosturePct = useAppStore((state) => state.good_posture_pct);
+  const slouchCount = useAppStore((state) => state.slouch_count);
   const lastFocusSession = useAppStore((state) => state.lastFocusSession);
 
   const { backendHealth, isCheckingHealth, refreshHealth } = useBackendHealth(true);
   const latestAssessment = useLbpStore((state) => state.latestAssessment);
   const assessment = resolveOwnAssessment(latestAssessment, user?.id);
+
+  const defaultCoachRequest = {
+    sitting_hours:
+      assessment?.sitting_hours ??
+      Number(Math.min(24, dailySittingMinutes / 60).toFixed(1)),
+    good_posture_pct: lastFocusSession?.good_posture_pct ?? goodPosturePct,
+    slouch_count: lastFocusSession?.slouch_count ?? slouchCount,
+    pain_scale: assessment?.pain_scale ?? 0,
+    weekly_met: assessment?.ipaq_met ?? 0,
+  };
 
   const handleCopyToken = async () => {
     if (!accessToken) return;
@@ -75,7 +89,7 @@ export function WorkspacePage() {
           </div>
           <Badge>
             <ShieldCheck className="h-3.5 w-3.5" />
-            Fitur 3 &amp; 4 • Posture Guard + Adaptive Timer
+            Fitur 3–5 • Posture, Timer &amp; AI Coach
           </Badge>
         </div>
 
@@ -156,6 +170,8 @@ export function WorkspacePage() {
                 )}
               </CardContent>
             </Card>
+
+            <AiCoachCard defaultRequest={defaultCoachRequest} />
 
             <LbpProfileSummary assessment={assessment} />
 

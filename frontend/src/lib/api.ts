@@ -1,5 +1,7 @@
 import { getSavedAccessToken, supabase } from '@/lib/supabase';
 import type {
+  CoachRequest,
+  CoachResponse,
   FocusSessionRequest,
   FocusSessionResponse,
   HealthCheckResponse,
@@ -7,6 +9,7 @@ import type {
   LbpAssessment,
   LbpAssessmentRequest,
 } from '@/types';
+import { sanitizeCoachRequest } from '@/utils/coachFallback';
 
 export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(
   /\/+$/,
@@ -236,4 +239,34 @@ export async function createFocusSession(
     body: JSON.stringify(sanitizedPayload),
     timeoutMs: 15000,
   });
+}
+
+/**
+ * Fitur 5 — POST /api/ai-coach.
+ * Mengirim ringkasan angka sesi/skrining ke FastAPI (Gemini 2.5 Flash + rule-based fallback).
+ */
+export async function fetchAiCoachAdvice(input: CoachRequest): Promise<CoachResponse> {
+  const sanitizedPayload = sanitizeCoachRequest(input);
+
+  const response = await apiClient<CoachResponse>('/api/ai-coach', {
+    method: 'POST',
+    body: JSON.stringify(sanitizedPayload),
+    timeoutMs: 10000,
+  });
+
+  if (
+    !response ||
+    typeof response.evaluation !== 'string' ||
+    typeof response.desk_fix !== 'string' ||
+    typeof response.recommended_exercise !== 'string'
+  ) {
+    throw new ApiClientError('Respons AI Coach tidak lengkap.', null, response);
+  }
+
+  return {
+    evaluation: response.evaluation,
+    desk_fix: response.desk_fix,
+    recommended_exercise: response.recommended_exercise,
+    source: response.source === 'ai' ? 'ai' : 'fallback',
+  };
 }
