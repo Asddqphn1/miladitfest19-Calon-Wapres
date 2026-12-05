@@ -18,16 +18,17 @@ export interface RebaQuestion {
   options: RebaOption[];
 }
 
-/** 3 pertanyaan postur REBA sederhana; tiap jawaban bernilai 1/3/5 sehingga skor REBA = 3-15. */
+/** 3 pertanyaan postur REBA sederhana; tiap jawaban bernilai 1/3/5 sehingga skor REBA = 3-15.
+ *  Label opsi disamakan dengan panduan visual /public/reba-guide.jpg. */
 export const REBA_QUESTIONS: RebaQuestion[] = [
   {
     id: 'neck_posture',
     title: 'Posisi leher saat duduk',
     hint: 'Perhatikan posisi kepala relatif terhadap bahu.',
     options: [
-      { value: 1, label: 'Leher tegak, dagu sejajar lantai' },
-      { value: 3, label: 'Kepala sedikit maju / menunduk 0-15 derajat' },
-      { value: 5, label: 'Menunduk lebih dari 15 derajat, dagu mendekati dada' },
+      { value: 1, label: 'Tegak & sejajar (~0 derajat)' },
+      { value: 3, label: 'Sedikit maju (0-15 derajat)' },
+      { value: 5, label: 'Menunduk (>15 derajat)' },
     ],
   },
   {
@@ -35,9 +36,9 @@ export const REBA_QUESTIONS: RebaQuestion[] = [
     title: 'Posisi punggung atas & bahu',
     hint: 'Perhatikan lengkung punggung dan posisi bahu.',
     options: [
-      { value: 1, label: 'Punggung bersandar tegak, bahu rileks' },
-      { value: 3, label: 'Punggung agak membungkuk, bahu sedikit maju' },
-      { value: 5, label: 'Punggung melengkung, bahu tergulung ke depan' },
+      { value: 1, label: 'Bersandar tegak' },
+      { value: 3, label: 'Agak membungkuk' },
+      { value: 5, label: 'Melengkung / bungkuk (<70 derajat)' },
     ],
   },
   {
@@ -45,9 +46,9 @@ export const REBA_QUESTIONS: RebaQuestion[] = [
     title: 'Dukungan punggung bawah & kaki',
     hint: 'Periksa sandaran pinggang dan pijakan kaki.',
     options: [
-      { value: 1, label: 'Pinggang tersangga penuh, kedua kaki menapak lantai' },
-      { value: 3, label: 'Sanggahan sebagian, satu kaki menyilang atau menggantung' },
-      { value: 5, label: 'Tanpa sanggahan, duduk bergeser di tepi kursi' },
+      { value: 1, label: 'Tersangga penuh & kaki menapak' },
+      { value: 3, label: 'Sanggahan sebagian' },
+      { value: 5, label: 'Tanpa sanggahan' },
     ],
   },
 ];
