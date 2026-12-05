@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core import errors
 from app.core.config import VERCEL_ORIGIN_REGEX, settings
-from app.routers import ai_coach, auth, exercises, lbp, sessions
+from app.routers import ai_coach, auth, exercises, groups, lbp, sessions
 from app.schemas.auth import ErrorResponse
 from app.schemas.health import HealthResponse
 
@@ -21,7 +21,9 @@ app = FastAPI(
         "Fondasi Fitur 1: CORS frontend, verifikasi JWT Supabase, dan health check. "
         "Fitur 2: skrining baseline & kalkulator risiko LBP (POST /api/lbp-assessments). "
         "Fitur 5: AI Ergonomic Coach (POST /api/ai-coach) dengan fallback rule-based. "
-        "Fitur 6: katalog Micro-Exercise & MET tracker (POST /api/exercise-logs)."
+        "Fitur 6: katalog Micro-Exercise & MET tracker (POST /api/exercise-logs). "
+        "Fitur 7: Peer-Support & Streak Leaderboard (POST /api/groups, "
+        "POST /api/groups/join, GET /api/groups/{code}/leaderboard)."
     ),
 )
 
@@ -41,6 +43,7 @@ app.include_router(lbp.router)
 app.include_router(sessions.router)
 app.include_router(ai_coach.router)
 app.include_router(exercises.router)
+app.include_router(groups.router)
 
 
 @app.get("/", tags=["Health"], summary="Info API")
