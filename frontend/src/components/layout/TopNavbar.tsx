@@ -1,8 +1,9 @@
 import { HeartPulse, LogOut, ShieldCheck } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/useAppStore';
 
 export function TopNavbar() {
@@ -34,6 +35,35 @@ export function TopNavbar() {
             </span>
           </div>
         </div>
+
+        <nav className="flex items-center gap-0.5 sm:gap-1" aria-label="Navigasi utama">
+          <NavLink
+            to="/workspace"
+            className={({ isActive }) =>
+              cn(
+                'rounded-xl px-2 py-1.5 text-xs font-medium transition-colors sm:px-2.5 sm:text-sm',
+                isActive
+                  ? 'bg-teal-50 text-teal-700'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+              )
+            }
+          >
+            Workspace
+          </NavLink>
+          <NavLink
+            to="/screening-lbp"
+            className={({ isActive }) =>
+              cn(
+                'rounded-xl px-2 py-1.5 text-xs font-medium transition-colors sm:px-2.5 sm:text-sm',
+                isActive
+                  ? 'bg-teal-50 text-teal-700'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+              )
+            }
+          >
+            Skrining LBP
+          </NavLink>
+        </nav>
 
         <div className="flex items-center gap-2.5 sm:gap-3">
           <Badge variant={backendHealth?.ok ? 'success' : 'neutral'} className="hidden sm:inline-flex">

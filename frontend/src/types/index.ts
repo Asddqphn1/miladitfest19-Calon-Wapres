@@ -42,3 +42,26 @@ export interface HealthCheckResult {
   error: string | null;
   endpoint: string;
 }
+
+/** Fitur 2 — Skrining Baseline & Kalkulator Risiko LBP (POST /api/lbp-assessments). */
+export type LbpRiskLevel = 'Rendah' | 'Sedang' | 'Tinggi';
+
+export interface LbpAssessmentRequest {
+  /** Durasi duduk harian (jam), 0-24 */
+  sitting_hours: number;
+  /** Skor postur REBA sederhana, 1-15 */
+  reba_score: number;
+  /** Aktivitas mingguan awal (MET-menit/minggu) */
+  ipaq_met: number;
+  /** Skala nyeri punggung bawah, 0-10 */
+  pain_scale: number;
+}
+
+export interface LbpAssessment extends LbpAssessmentRequest {
+  id: string;
+  user_id: string;
+  risk_level: LbpRiskLevel;
+  created_at: string;
+  /** Opsional: exercise_id rekomendasi dari backend; FE punya fallback berdasarkan risk_level. */
+  recommended_exercises?: string[];
+}

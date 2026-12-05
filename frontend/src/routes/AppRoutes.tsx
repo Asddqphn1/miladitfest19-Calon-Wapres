@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute, PublicOnlyRoute } from '@/components/layout/RouteGuards';
 import { LoginPage } from '@/pages/LoginPage';
 import { RegisterPage } from '@/pages/RegisterPage';
+import { ScreeningLbpPage } from '@/pages/ScreeningLbpPage';
 import { WorkspacePage } from '@/pages/WorkspacePage';
 import { useAppStore } from '@/stores/useAppStore';
 
@@ -36,6 +37,14 @@ export function AppRoutes() {
         element={
           <ProtectedRoute>
             <WorkspacePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/screening-lbp"
+        element={
+          <ProtectedRoute>
+            <ScreeningLbpPage />
           </ProtectedRoute>
         }
       />

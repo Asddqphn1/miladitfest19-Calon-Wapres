@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { Check, Copy, Eye, EyeOff, KeyRound, ShieldCheck, UserCheck } from 'lucide-react';
+import {
+  Check,
+  ClipboardList,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  ShieldCheck,
+  UserCheck,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { HealthStatusCard } from '@/components/HealthStatusCard';
 import { TopNavbar } from '@/components/layout/TopNavbar';
@@ -9,6 +19,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { useBackendHealth } from '@/hooks/useBackendHealth';
 import { ACCESS_TOKEN_STORAGE_KEY } from '@/lib/supabase';
 import { useAppStore } from '@/stores/useAppStore';
+import { useLbpStore } from '@/stores/useLbpStore';
+import { resolveOwnAssessment } from '@/utils/lbpValidation';
 
 function maskJwtToken(token: string): string {
   if (token.length <= 36) return token;
@@ -23,6 +35,8 @@ export function WorkspacePage() {
   const accessToken = useAppStore((state) => state.accessToken);
   const authProvider = useAppStore((state) => state.authProvider);
   const { backendHealth, isCheckingHealth, refreshHealth } = useBackendHealth(true);
+  const latestAssessment = useLbpStore((state) => state.latestAssessment);
+  const assessment = resolveOwnAssessment(latestAssessment, user?.id);
 
   const handleCopyToken = async () => {
     if (!accessToken) return;
@@ -55,6 +69,26 @@ export function WorkspacePage() {
             Fitur 1 • Auth &amp; Health Check Siap
           </Badge>
         </div>
+
+        {assessment ? null : (
+          <div className="flex flex-col gap-3 rounded-2xl border border-teal-200 bg-teal-50/60 px-4 py-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-teal-600" />
+              <div>
+                <p className="text-sm font-medium text-slate-900">
+                  Skrining baseline LBP belum dilakukan
+                </p>
+                <p className="text-xs text-slate-600">
+                  Isi 4 parameter skrining (sekitar 2 menit) agar badge risiko LBP dan rekomendasi
+                  latihan tampil di ringkasan profil Anda.
+                </p>
+              </div>
+            </div>
+            <Button asChild size="sm" className="shrink-0">
+              <Link to="/screening-lbp">Mulai Skrining</Link>
+            </Button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-5">

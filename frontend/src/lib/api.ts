@@ -1,5 +1,10 @@
 import { getSavedAccessToken, supabase } from '@/lib/supabase';
-import type { HealthCheckResponse, HealthCheckResult } from '@/types';
+import type {
+  HealthCheckResponse,
+  HealthCheckResult,
+  LbpAssessment,
+  LbpAssessmentRequest,
+} from '@/types';
 
 export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(
   /\/+$/,
@@ -156,4 +161,51 @@ export async function checkBackendHealth(): Promise<HealthCheckResult> {
   } finally {
     window.clearTimeout(timeoutId);
   }
+}
+
+/**
+ * Fitur 2 — POST /api/lbp-assessments.
+ * Backend menghitung risk_level (Rendah/Sedang/Tinggi) dan menyimpan baris lbp_assessments
+ * ke Supabase. Respons dinormalisasi dari bentuk flat maupun terbungkus ({ data } / { assessment }).
+ */
+function pickAssessmentRow(payload: unknown): Record<string, unknown> | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const record = payload as Record<string, unknown>;
+  const nested = record.assessment ?? record.data;
+  return nested && typeof nested === 'object' ? (nested as Record<string, unknown>) : record;
+}
+
+function toFiniteNumber(value: unknown, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+export async function createLbpAssessment(input: LbpAssessmentRequest): Promise<LbpAssessment> {
+  const payload = await apiClient<unknown>('/api/lbp-assessments', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    timeoutMs: 15000,
+  });
+
+  const row = pickAssessmentRow(payload);
+  const riskLevel = row?.risk_level;
+  if (!row || (riskLevel !== 'Rendah' && riskLevel !== 'Sedang' && riskLevel !== 'Tinggi')) {
+    throw new ApiClientError('Respons server tidak memuat risk_level yang valid.', null, payload);
+  }
+
+  const recommended = Array.isArray(row.recommended_exercises)
+    ? row.recommended_exercises.filter((item): item is string => typeof item === 'string')
+    : [];
+
+  return {
+    id: typeof row.id === 'string' ? row.id : '',
+    user_id: typeof row.user_id === 'string' ? row.user_id : '',
+    sitting_hours: toFiniteNumber(row.sitting_hours, input.sitting_hours),
+    reba_score: toFiniteNumber(row.reba_score, input.reba_score),
+    ipaq_met: toFiniteNumber(row.ipaq_met, input.ipaq_met),
+    pain_scale: toFiniteNumber(row.pain_scale, input.pain_scale),
+    risk_level: riskLevel,
+    created_at: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
+    recommended_exercises: recommended.length > 0 ? recommended : undefined,
+  };
 }
