@@ -16,4 +16,15 @@ export default defineConfig({
     port: 5173,
     strictPort: false,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom'],
+          supabase: ['@supabase/supabase-js'],
+          mediapipe: ['@mediapipe/tasks-vision'],
+        },
+      },
+    },
+  },
 });

@@ -65,3 +65,25 @@ export interface LbpAssessment extends LbpAssessmentRequest {
   /** Opsional: exercise_id rekomendasi dari backend; FE punya fallback berdasarkan risk_level. */
   recommended_exercises?: string[];
 }
+
+/** Fitur 3 — AI Webcam Posture Guard (100% Client-Side). */
+export type PostureStatus =
+  | 'IDLE'
+  | 'CALIBRATING'
+  | 'GOOD'
+  | 'SLOUCHING'
+  | 'LOW_LIGHT'
+  | 'CAMERA_DENIED';
+
+export interface PostureCalibration {
+  thetaBase: number;
+  baseVerticalRatio: number;
+  calibratedAt: string;
+}
+
+export interface PostureMetricsSnapshot {
+  /** Persentase postur tegak selama sesi (mengacu pada focus_sessions.good_posture_pct di schema.md) */
+  good_posture_pct: number;
+  /** Frekuensi peringatan membungkuk (mengacu pada focus_sessions.slouch_count di schema.md) */
+  slouch_count: number;
+}

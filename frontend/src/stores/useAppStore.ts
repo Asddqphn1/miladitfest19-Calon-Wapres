@@ -10,7 +10,13 @@ import {
   supabase,
   type StoredDemoSession,
 } from '@/lib/supabase';
-import type { AuthProviderMode, AuthUser, HealthCheckResult } from '@/types';
+import type {
+  AuthProviderMode,
+  AuthUser,
+  HealthCheckResult,
+  PostureCalibration,
+  PostureStatus,
+} from '@/types';
 import {
   mapSupabaseAuthError,
   type LoginFormValues,
@@ -37,12 +43,29 @@ interface AppState {
   backendHealth: HealthCheckResult | null;
   isCheckingHealth: boolean;
 
+  postureStatus: PostureStatus;
+  calibration: PostureCalibration | null;
+  good_posture_pct: number;
+  slouch_count: number;
+  postureTotalSamples: number;
+  postureGoodSamples: number;
+  isAudioMuted: boolean;
+  isSimulatedPostureMode: boolean;
+
   initializeAuth: () => Promise<void>;
   loginWithEmail: (values: LoginFormValues) => Promise<AuthActionResult>;
   registerWithEmail: (values: RegisterFormValues) => Promise<AuthActionResult>;
   loginQuickDemo: () => Promise<AuthActionResult>;
   logout: () => Promise<void>;
   checkHealth: () => Promise<HealthCheckResult>;
+
+  setPostureStatus: (status: PostureStatus) => void;
+  setCalibration: (calibration: PostureCalibration | null) => void;
+  recordPostureSample: (isGood: boolean) => void;
+  incrementSlouchCount: () => void;
+  resetPostureMetrics: () => void;
+  toggleAudioMuted: () => void;
+  setSimulatedPostureMode: (enabled: boolean) => void;
 }
 
 let authSubscriptionCleanup: (() => void) | null = null;
@@ -100,6 +123,15 @@ export const useAppStore = create<AppState>((set) => ({
   isDemoSubmitting: false,
   backendHealth: null,
   isCheckingHealth: false,
+
+  postureStatus: 'IDLE',
+  calibration: null,
+  good_posture_pct: 100,
+  slouch_count: 0,
+  postureTotalSamples: 0,
+  postureGoodSamples: 0,
+  isAudioMuted: false,
+  isSimulatedPostureMode: false,
 
   initializeAuth: async () => {
     set({ isAuthInitializing: true });
@@ -442,5 +474,48 @@ export const useAppStore = create<AppState>((set) => ({
       isCheckingHealth: false,
     });
     return result;
+  },
+
+  setPostureStatus: (status) => {
+    set((state) => (state.postureStatus === status ? state : { postureStatus: status }));
+  },
+
+  setCalibration: (calibration) => {
+    set({ calibration });
+  },
+
+  recordPostureSample: (isGood) => {
+    set((state) => {
+      const nextTotal = state.postureTotalSamples + 1;
+      const nextGood = state.postureGoodSamples + (isGood ? 1 : 0);
+      const nextPct = Number(((nextGood / nextTotal) * 100).toFixed(1));
+      return {
+        postureTotalSamples: nextTotal,
+        postureGoodSamples: nextGood,
+        good_posture_pct: nextPct,
+      };
+    });
+  },
+
+  incrementSlouchCount: () => {
+    set((state) => ({ slouch_count: state.slouch_count + 1 }));
+  },
+
+  resetPostureMetrics: () => {
+    set({
+      postureStatus: 'IDLE',
+      good_posture_pct: 100,
+      slouch_count: 0,
+      postureTotalSamples: 0,
+      postureGoodSamples: 0,
+    });
+  },
+
+  toggleAudioMuted: () => {
+    set((state) => ({ isAudioMuted: !state.isAudioMuted }));
+  },
+
+  setSimulatedPostureMode: (enabled) => {
+    set({ isSimulatedPostureMode: enabled });
   },
 }));

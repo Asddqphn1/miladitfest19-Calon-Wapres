@@ -31,7 +31,7 @@ export function TopNavbar() {
               ErgoPulse
             </span>
             <span className="hidden text-xs text-slate-500 sm:block">
-              Fondasi Autentikasi &amp; Koneksi API
+              Smart Ergonomic Companion
             </span>
           </div>
         </div>
