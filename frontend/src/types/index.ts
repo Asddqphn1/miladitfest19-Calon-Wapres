@@ -90,3 +90,46 @@ export interface PostureMetricsSnapshot {
   /** Frekuensi peringatan membungkuk (mengacu pada focus_sessions.slouch_count di schema.md) */
   slouch_count: number;
 }
+
+/** Fitur 4 — Adaptive Ergonomic Timer & Layar Active Break (POST /api/focus-sessions). */
+export type FocusTimerStatus = 'IDLE' | 'RUNNING' | 'PAUSED' | 'BREAK_ACTIVE';
+
+export interface TimerState {
+  status: FocusTimerStatus;
+  targetDurationMs: number;
+  accumulatedElapsedMs: number;
+  startedAtMs: number | null;
+  sessionFocusElapsedMs: number;
+  snoozeCount: number;
+}
+
+export interface FocusSessionRequest {
+  /** Durasi duduk fokus (menit), 0-1440 */
+  duration_min: number;
+  /** Persentase postur tegak selama sesi (0-100) */
+  good_posture_pct: number;
+  /** Frekuensi peringatan membungkuk selama sesi */
+  slouch_count: number;
+  /** True jika pengguna menuntaskan Active Break */
+  break_completed: boolean;
+  /** Menit peregangan (default 3 jika break selesai, 0 jika tidak) */
+  stretch_minutes?: number;
+}
+
+export interface StreakInfo {
+  daily_streak: number;
+  last_active_date: string | null;
+  streak_updated: boolean;
+}
+
+export interface FocusSessionResponse {
+  id: string;
+  user_id: string;
+  duration_min: number;
+  good_posture_pct: number;
+  slouch_count: number;
+  break_completed: boolean;
+  stretch_minutes: number;
+  created_at: string;
+  streak: StreakInfo;
+}

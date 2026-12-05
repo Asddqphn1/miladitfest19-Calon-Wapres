@@ -106,3 +106,49 @@ export function playPostureChime(muted = false): boolean {
     return false;
   }
 }
+
+/**
+ * Memainkan nada bel lembut (C5 -> E5 -> G5) saat waktu Active Break dimulai
+ * atau berpindah ke gerakan peregangan berikutnya.
+ */
+export function playBreakBellChime(muted = false): boolean {
+  if (muted) return false;
+
+  const ctx = getAudioContext();
+  if (!ctx) return false;
+
+  if (ctx.state === 'suspended') {
+    void ctx.resume().catch(() => undefined);
+  }
+
+  const startAt = ctx.currentTime + 0.02;
+  const notes = [
+    { frequency: 523.25, offset: 0, duration: 0.22, peakGain: 0.08 }, // C5
+    { frequency: 659.25, offset: 0.14, duration: 0.24, peakGain: 0.08 }, // E5
+    { frequency: 783.99, offset: 0.28, duration: 0.38, peakGain: 0.07 }, // G5
+  ];
+
+  try {
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(note.frequency, startAt + note.offset);
+
+      gain.gain.setValueAtTime(0.0001, startAt + note.offset);
+      gain.gain.exponentialRampToValueAtTime(note.peakGain, startAt + note.offset + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + note.offset + note.duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(startAt + note.offset);
+      osc.stop(startAt + note.offset + note.duration + 0.02);
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}

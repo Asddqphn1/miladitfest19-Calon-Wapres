@@ -13,15 +13,27 @@ import {
 import type {
   AuthProviderMode,
   AuthUser,
+  FocusSessionResponse,
   HealthCheckResult,
   PostureCalibration,
   PostureStatus,
+  TimerState,
 } from '@/types';
 import {
   mapSupabaseAuthError,
   type LoginFormValues,
   type RegisterFormValues,
 } from '@/utils/authValidation';
+import {
+  FOCUS_DURATION_MS,
+  getFocusDurationMs,
+  getSnoozeDurationMs,
+  loadCachedStreak,
+  loadDailySittingMinutes,
+  MAX_SNOOZE_PER_SESSION,
+  saveCachedStreak,
+  saveDailySittingMinutes,
+} from '@/utils/focusTimer';
 
 const DEMO_EMAIL = (import.meta.env.VITE_DEMO_EMAIL ?? 'demo@ergopulse.app').trim();
 const DEMO_PASSWORD = (import.meta.env.VITE_DEMO_PASSWORD ?? 'ErgoPulseDemo2026!').trim();
@@ -52,6 +64,13 @@ interface AppState {
   isAudioMuted: boolean;
   isSimulatedPostureMode: boolean;
 
+  demoMode: boolean;
+  timerState: TimerState;
+  dailySittingMinutes: number;
+  dailyStreak: number;
+  lastActiveDate: string | null;
+  lastFocusSession: FocusSessionResponse | null;
+
   initializeAuth: () => Promise<void>;
   loginWithEmail: (values: LoginFormValues) => Promise<AuthActionResult>;
   registerWithEmail: (values: RegisterFormValues) => Promise<AuthActionResult>;
@@ -64,8 +83,17 @@ interface AppState {
   recordPostureSample: (isGood: boolean) => void;
   incrementSlouchCount: () => void;
   resetPostureMetrics: () => void;
+  resetSessionPostureCounters: () => void;
   toggleAudioMuted: () => void;
   setSimulatedPostureMode: (enabled: boolean) => void;
+
+  toggleDemoMode: () => void;
+  startTimer: () => void;
+  pauseTimer: () => void;
+  resetTimer: () => void;
+  triggerActiveBreak: () => void;
+  snoozeActiveBreak: () => boolean;
+  completeFocusSession: (session: FocusSessionResponse, addedSittingMinutes: number) => void;
 }
 
 let authSubscriptionCleanup: (() => void) | null = null;
@@ -133,6 +161,20 @@ export const useAppStore = create<AppState>((set) => ({
   isAudioMuted: false,
   isSimulatedPostureMode: false,
 
+  demoMode: false,
+  timerState: {
+    status: 'IDLE',
+    targetDurationMs: FOCUS_DURATION_MS,
+    accumulatedElapsedMs: 0,
+    startedAtMs: null,
+    sessionFocusElapsedMs: 0,
+    snoozeCount: 0,
+  },
+  dailySittingMinutes: 0,
+  dailyStreak: 0,
+  lastActiveDate: null,
+  lastFocusSession: null,
+
   initializeAuth: async () => {
     set({ isAuthInitializing: true });
 
@@ -145,21 +187,29 @@ export const useAppStore = create<AppState>((set) => ({
           const token = data.session.access_token;
           saveAccessToken(token);
           saveDemoSession(null);
+          const cachedStreak = loadCachedStreak(authUser.id);
 
           set({
             user: authUser,
             accessToken: token,
             authProvider: 'supabase',
+            dailySittingMinutes: loadDailySittingMinutes(authUser.id),
+            dailyStreak: cachedStreak.daily_streak,
+            lastActiveDate: cachedStreak.last_active_date,
             isAuthInitializing: false,
           });
         } else {
           const demoSession = getSavedDemoSession();
           if (demoSession) {
             saveAccessToken(demoSession.accessToken);
+            const cachedStreak = loadCachedStreak(demoSession.user.id);
             set({
               user: demoSession.user,
               accessToken: demoSession.accessToken,
               authProvider: 'demo-local',
+              dailySittingMinutes: loadDailySittingMinutes(demoSession.user.id),
+              dailyStreak: cachedStreak.daily_streak,
+              lastActiveDate: cachedStreak.last_active_date,
               isAuthInitializing: false,
             });
           } else {
@@ -209,10 +259,14 @@ export const useAppStore = create<AppState>((set) => ({
     const demoSession = getSavedDemoSession();
     if (demoSession) {
       saveAccessToken(demoSession.accessToken);
+      const cachedStreak = loadCachedStreak(demoSession.user.id);
       set({
         user: demoSession.user,
         accessToken: demoSession.accessToken,
         authProvider: 'demo-local',
+        dailySittingMinutes: loadDailySittingMinutes(demoSession.user.id),
+        dailyStreak: cachedStreak.daily_streak,
+        lastActiveDate: cachedStreak.last_active_date,
         isAuthInitializing: false,
       });
       return;
@@ -463,6 +517,19 @@ export const useAppStore = create<AppState>((set) => ({
       user: null,
       accessToken: null,
       authProvider: null,
+      dailySittingMinutes: 0,
+      dailyStreak: 0,
+      lastActiveDate: null,
+      lastFocusSession: null,
+      timerState: {
+        status: 'IDLE',
+        targetDurationMs: FOCUS_DURATION_MS,
+        accumulatedElapsedMs: 0,
+        startedAtMs: null,
+        sessionFocusElapsedMs: 0,
+        snoozeCount: 0,
+      },
+      demoMode: false,
     });
   },
 
@@ -511,11 +578,185 @@ export const useAppStore = create<AppState>((set) => ({
     });
   },
 
+  resetSessionPostureCounters: () => {
+    set({
+      good_posture_pct: 100,
+      slouch_count: 0,
+      postureTotalSamples: 0,
+      postureGoodSamples: 0,
+    });
+  },
+
   toggleAudioMuted: () => {
     set((state) => ({ isAudioMuted: !state.isAudioMuted }));
   },
 
   setSimulatedPostureMode: (enabled) => {
     set({ isSimulatedPostureMode: enabled });
+  },
+
+  toggleDemoMode: () => {
+    set((state) => {
+      const nextDemoMode = !state.demoMode;
+      const nextTargetMs = getFocusDurationMs(nextDemoMode);
+
+      if (state.timerState.status === 'BREAK_ACTIVE') {
+        return { demoMode: nextDemoMode };
+      }
+
+      return {
+        demoMode: nextDemoMode,
+        timerState: {
+          status: 'IDLE',
+          targetDurationMs: nextTargetMs,
+          accumulatedElapsedMs: 0,
+          startedAtMs: null,
+          sessionFocusElapsedMs: 0,
+          snoozeCount: 0,
+        },
+      };
+    });
+  },
+
+  startTimer: () => {
+    const now = Date.now();
+    set((state) => {
+      if (state.timerState.status === 'RUNNING' || state.timerState.status === 'BREAK_ACTIVE') {
+        return state;
+      }
+
+      const targetMs =
+        state.timerState.status === 'IDLE'
+          ? getFocusDurationMs(state.demoMode)
+          : state.timerState.targetDurationMs;
+
+      return {
+        timerState: {
+          ...state.timerState,
+          status: 'RUNNING',
+          targetDurationMs: targetMs,
+          startedAtMs: now,
+        },
+      };
+    });
+  },
+
+  pauseTimer: () => {
+    const now = Date.now();
+    set((state) => {
+      if (state.timerState.status !== 'RUNNING' || state.timerState.startedAtMs === null) {
+        return state;
+      }
+      const deltaMs = Math.max(0, now - state.timerState.startedAtMs);
+      return {
+        timerState: {
+          ...state.timerState,
+          status: 'PAUSED',
+          accumulatedElapsedMs: state.timerState.accumulatedElapsedMs + deltaMs,
+          startedAtMs: null,
+        },
+      };
+    });
+  },
+
+  resetTimer: () => {
+    set((state) => ({
+      timerState: {
+        status: 'IDLE',
+        targetDurationMs: getFocusDurationMs(state.demoMode),
+        accumulatedElapsedMs: 0,
+        startedAtMs: null,
+        sessionFocusElapsedMs: 0,
+        snoozeCount: 0,
+      },
+    }));
+  },
+
+  triggerActiveBreak: () => {
+    const now = Date.now();
+    set((state) => {
+      if (state.timerState.status === 'BREAK_ACTIVE') {
+        return state;
+      }
+
+      const runningDeltaMs =
+        state.timerState.status === 'RUNNING' && state.timerState.startedAtMs !== null
+          ? Math.max(0, now - state.timerState.startedAtMs)
+          : 0;
+      const totalCurrentSegmentMs = Math.min(
+        state.timerState.targetDurationMs,
+        state.timerState.accumulatedElapsedMs + runningDeltaMs,
+      );
+
+      return {
+        timerState: {
+          ...state.timerState,
+          status: 'BREAK_ACTIVE',
+          accumulatedElapsedMs: 0,
+          startedAtMs: null,
+          sessionFocusElapsedMs: state.timerState.sessionFocusElapsedMs + totalCurrentSegmentMs,
+        },
+      };
+    });
+  },
+
+  snoozeActiveBreak: () => {
+    let didSnooze = false;
+    const now = Date.now();
+
+    set((state) => {
+      if (state.timerState.snoozeCount >= MAX_SNOOZE_PER_SESSION) {
+        return state;
+      }
+      didSnooze = true;
+      return {
+        timerState: {
+          ...state.timerState,
+          status: 'RUNNING',
+          targetDurationMs: getSnoozeDurationMs(state.demoMode),
+          accumulatedElapsedMs: 0,
+          startedAtMs: now,
+          snoozeCount: state.timerState.snoozeCount + 1,
+        },
+      };
+    });
+
+    return didSnooze;
+  },
+
+  completeFocusSession: (session, addedSittingMinutes) => {
+    set((state) => {
+      const nextSitting = state.dailySittingMinutes + Math.max(0, addedSittingMinutes);
+      const nextStreak = session.break_completed
+        ? Math.max(state.dailyStreak, session.streak.daily_streak)
+        : state.dailyStreak;
+      const nextLastActive = session.break_completed
+        ? session.streak.last_active_date ?? state.lastActiveDate
+        : state.lastActiveDate;
+
+      if (state.user?.id) {
+        saveDailySittingMinutes(state.user.id, nextSitting);
+        saveCachedStreak(state.user.id, nextStreak, nextLastActive);
+      }
+
+      return {
+        lastFocusSession: session,
+        dailySittingMinutes: nextSitting,
+        dailyStreak: nextStreak,
+        lastActiveDate: nextLastActive,
+        good_posture_pct: 100,
+        slouch_count: 0,
+        postureTotalSamples: 0,
+        postureGoodSamples: 0,
+        timerState: {
+          status: 'IDLE',
+          targetDurationMs: getFocusDurationMs(state.demoMode),
+          accumulatedElapsedMs: 0,
+          startedAtMs: null,
+          sessionFocusElapsedMs: 0,
+          snoozeCount: 0,
+        },
+      };
+    });
   },
 }));

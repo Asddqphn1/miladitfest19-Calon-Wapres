@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <rect width="240" height="180" rx="20" fill="#F0FDFA" />
+  <circle cx="120" cy="90" r="64" fill="#CCFBF1" opacity="0.6" />
+  <!-- Kursi kerja -->
+  <path d="M72 118h96" stroke="#0F172A" stroke-width="4" stroke-linecap="round" />
+  <path d="M84 118v34M156 118v34" stroke="#64748B" stroke-width="4" stroke-linecap="round" />
+  <path d="M84 80v38" stroke="#64748B" stroke-width="5" stroke-linecap="round" />
+  <!-- Figur duduk memutar tulang belakang -->
+  <circle cx="120" cy="48" r="13" fill="#0D9488" />
+  <path d="M120 63v40" stroke="#0D9488" stroke-width="10" stroke-linecap="round" />
+  <!-- Lengan memutar ke samping -->
+  <path d="M100 76c14 4 30 12 44 20" stroke="#0F766E" stroke-width="7" stroke-linecap="round" />
+  <path d="M138 74c-10 8-18 18-24 28" stroke="#14B8A6" stroke-width="7" stroke-linecap="round" />
+  <!-- Kaki menapak lantai -->
+  <path d="M116 104h30c6 0 10 4 10 10v32" stroke="#0F172A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Panah rotasi lembut -->
+  <path d="M76 58c8-10 22-14 34-10" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 4" />
+  <path d="M105 44l6 4-5 5" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M164 58c-8-10-22-14-34-10" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 4" />
+</svg>

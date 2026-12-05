@@ -1,4 +1,4 @@
-import { HeartPulse, LogOut, ShieldCheck } from 'lucide-react';
+import { HeartPulse, LogOut, ShieldCheck, Sparkles } from 'lucide-react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -11,7 +11,19 @@ export function TopNavbar() {
   const user = useAppStore((state) => state.user);
   const authProvider = useAppStore((state) => state.authProvider);
   const backendHealth = useAppStore((state) => state.backendHealth);
+  const demoMode = useAppStore((state) => state.demoMode);
+  const toggleDemoMode = useAppStore((state) => state.toggleDemoMode);
   const logout = useAppStore((state) => state.logout);
+
+  const handleToggleDemoMode = () => {
+    const nextState = !demoMode;
+    toggleDemoMode();
+    toast.info(
+      nextState
+        ? 'Demo Mode aktif: Timer fokus 15 dtk & gerakan Active Break 5 dtk.'
+        : 'Demo Mode dimatikan: Timer fokus kembali ke standar 5 menit.',
+    );
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -65,8 +77,25 @@ export function TopNavbar() {
           </NavLink>
         </nav>
 
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <Badge variant={backendHealth?.ok ? 'success' : 'neutral'} className="hidden sm:inline-flex">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={handleToggleDemoMode}
+            aria-pressed={demoMode}
+            title="Percepat timer fokus 5 menit menjadi 15 detik untuk demo"
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+              demoMode
+                ? 'border-violet-300 bg-violet-100 text-violet-800 shadow-sm'
+                : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700',
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Demo Mode</span>
+            <span className="tabular-nums opacity-80">15 dtk</span>
+          </button>
+
+          <Badge variant={backendHealth?.ok ? 'success' : 'neutral'} className="hidden lg:inline-flex">
             <ShieldCheck className="h-3.5 w-3.5" />
             <span className="tabular-nums">
               {backendHealth?.ok
