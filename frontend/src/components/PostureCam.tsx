@@ -23,6 +23,7 @@ import { useAppStore } from '@/stores/useAppStore';
 import type { PostureStatus } from '@/types';
 import {
   CALIBRATION_DURATION_MS,
+  DEFAULT_BASE_NECK_RATIO,
   drawPostureOverlay,
   evaluatePostureFrame,
   isPostureSlouching,
@@ -108,7 +109,9 @@ export function PostureCam() {
   const smoothedAngleRef = useRef<number | null>(null);
 
   const calibrationStartRef = useRef<number | null>(null);
-  const calibrationSamplesRef = useRef<Array<{ angleDeg: number; verticalRatio: number }>>([]);
+  const calibrationSamplesRef = useRef<
+    Array<{ angleDeg: number; neckRatio: number; shoulderWidth: number }>
+  >([]);
   const slouchStartRef = useRef<number | null>(null);
   const lowLightStartRef = useRef<number | null>(null);
   const lastSampleRecordedAtRef = useRef(0);
@@ -312,7 +315,8 @@ export function PostureCam() {
       if (calibrationStartRef.current !== null) {
         calibrationSamplesRef.current.push({
           angleDeg: roundedAngle,
-          verticalRatio: frame.verticalRatio,
+          neckRatio: frame.neckRatio,
+          shoulderWidth: frame.shoulderWidth,
         });
 
         const elapsedCalib = now - calibrationStartRef.current;
@@ -333,25 +337,32 @@ export function PostureCam() {
 
         if (elapsedCalib >= CALIBRATION_DURATION_MS) {
           const samples = calibrationSamplesRef.current;
+          const sampleCount = Math.max(samples.length, 1);
           const avgAngle = Math.round(
-            samples.reduce((sum, s) => sum + s.angleDeg, 0) / Math.max(samples.length, 1),
+            samples.reduce((sum, s) => sum + s.angleDeg, 0) / sampleCount,
           );
-          const avgRatio = Number(
-            (
-              samples.reduce((sum, s) => sum + s.verticalRatio, 0) / Math.max(samples.length, 1)
-            ).toFixed(3),
+          const avgNeckRatio = Number(
+            (samples.reduce((sum, s) => sum + s.neckRatio, 0) / sampleCount).toFixed(3),
+          );
+          const avgShoulderWidth = Number(
+            (samples.reduce((sum, s) => sum + s.shoulderWidth, 0) / sampleCount).toFixed(3),
           );
 
           calibrationStartRef.current = null;
           calibrationSamplesRef.current = [];
           setCalibrationCountdownSec(0);
+          const thetaBase = Math.max(avgAngle, 75);
+          const baseNeckRatio = Math.max(avgNeckRatio, 0.15);
           setCalibration({
-            thetaBase: Math.max(avgAngle, 75),
-            baseVerticalRatio: Math.max(avgRatio, 0.25),
+            thetaBase,
+            baseNeckRatio,
+            baseShoulderWidth: Math.max(avgShoulderWidth, 0.08),
             calibratedAt: new Date().toISOString(),
           });
           setPostureStatus('GOOD');
-          toast.success(`Kalibrasi selesai! Acuan postur tegak (theta_base): ${Math.max(avgAngle, 75)}°`);
+          toast.success(
+            `Kalibrasi selesai! Acuan postur tegak: theta_base ${thetaBase}°, neck ratio ${baseNeckRatio}.`,
+          );
         }
         return;
       }
@@ -453,7 +464,8 @@ export function PostureCam() {
     if (isSimulatedPostureMode) {
       setCalibration({
         thetaBase: 82,
-        baseVerticalRatio: 0.48,
+        baseNeckRatio: DEFAULT_BASE_NECK_RATIO,
+        baseShoulderWidth: 0.25,
         calibratedAt: new Date().toISOString(),
       });
       setSimulatedPosture('GOOD');
@@ -584,7 +596,12 @@ export function PostureCam() {
             variant="ghost"
             size="icon"
             className="h-8 w-8 rounded-full"
-            onClick={toggleAudioMuted}
+            onClick={() => {
+              // Klik ikon speaker adalah gesture pengguna: sekalian buka AudioContext
+              // agar chime peringatan berikutnya tidak diblokir autoplay policy.
+              void unlockAudioContext();
+              toggleAudioMuted();
+            }}
             aria-label={isAudioMuted ? 'Nyalakan suara pengingat' : 'Bisukan suara pengingat'}
             title={isAudioMuted ? 'Suara dibisukan' : 'Suara pengingat aktif'}
           >

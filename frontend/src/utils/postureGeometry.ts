@@ -16,12 +16,19 @@ export const SLOUCH_CALIBRATION_DEVIATION_DEG = 20;
 export const CALIBRATION_DURATION_MS = 5000;
 export const SLOUCH_DEBOUNCE_MS = 5000;
 export const LOW_LIGHT_DEBOUNCE_MS = 3000;
+/** Acuan neckRatio postur tegak sebelum pengguna melakukan kalibrasi. */
+export const DEFAULT_BASE_NECK_RATIO = 0.45;
 
 export interface PostureMetricsFrame {
   hasReliablePose: boolean;
   avgConfidence: number;
   angleDeg: number;
-  verticalRatio: number;
+  /** (midShoulder.y - midEar.y) / shoulderWidth; TURUN saat kepala menunduk/membungkuk ke depan. */
+  neckRatio: number;
+  /** Jarak Euclidean bahu kiri-kanan (koordinat ternormalisasi 0-1); melebar saat dada mendekati kamera. */
+  shoulderWidth: number;
+  /** Deviasi kemiringan kiri-kanan dari 90° (sudut 2D X-Y garis bahu vs garis kepala). */
+  lateralDeviation: number;
 }
 
 function getVisibility(landmark: NormalizedLandmark | undefined): number {
@@ -34,9 +41,12 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Mengevaluasi postur duduk dari landmark bahu, telinga, dan hidung.
- * Sudut ~85° berarti tegak; membungkuk menurunkan rasio jarak vertikal telinga-bahu
- * sehingga sudut turun di bawah 70°.
+ * Mengevaluasi postur duduk dari landmark telinga, hidung, dan bahu.
+ * Membungkuk lurus ke depan (forward slouch) menyusutkan proyeksi vertikal
+ * telinga-ke-bahu (neckRatio turun) dan melebarkan bahu di frame
+ * (shoulderWidth naik); keduanya menurunkan estimasi sudut efektif di bawah 70°.
+ * Kemiringan kiri/kanan tetap dideteksi lewat lateralDeviation dari 90°,
+ * karena sudut 2D bahu-kepala tidak berubah saat membungkuk ke depan.
  */
 export function evaluatePostureFrame(
   landmarks: NormalizedLandmark[] | undefined,
@@ -47,7 +57,9 @@ export function evaluatePostureFrame(
       hasReliablePose: false,
       avgConfidence: 0,
       angleDeg: 0,
-      verticalRatio: 0,
+      neckRatio: 0,
+      shoulderWidth: 0,
+      lateralDeviation: 0,
     };
   }
 
@@ -71,7 +83,9 @@ export function evaluatePostureFrame(
       hasReliablePose: false,
       avgConfidence,
       angleDeg: 0,
-      verticalRatio: 0,
+      neckRatio: 0,
+      shoulderWidth: 0,
+      lateralDeviation: 0,
     };
   }
 
@@ -82,33 +96,49 @@ export function evaluatePostureFrame(
     0.08,
   );
 
-  // Gunakan rata-rata telinga jika terlihat baik; fallback ke posisi kepala/hidung bila salah satu telinga tertutup.
+  // Gunakan rata-rata telinga jika terlihat baik; fallback ke hidung bila telinga tertutup.
   const headX =
     earVis >= MIN_LANDMARK_CONFIDENCE ? (leftEar.x + rightEar.x) / 2 : nose.x;
   const headY =
     earVis >= MIN_LANDMARK_CONFIDENCE ? (leftEar.y + rightEar.y) / 2 : nose.y;
 
-  // Jarak vertikal positif (kepala di atas bahu pada koordinat gambar Y-down).
-  const verticalLift = Math.max(0, shoulderMidY - headY);
-  const verticalRatio = verticalLift / shoulderWidth;
-  const horizontalOffset = Math.abs(headX - shoulderMidX) / shoulderWidth;
+  // Metrik 1: rasio leher — jarak vertikal kepala di atas garis bahu, dinormalisasi
+  // lebar bahu. Nilai TURUN saat membungkuk lurus ke depan kamera karena proyeksi
+  // Y telinga-bahu menyusut, sementara sudut 2D bahu-kepala tetap ~90°.
+  const neckRatio = (shoulderMidY - headY) / shoulderWidth;
 
-  // Proyeksi sudut ergonomis 0°-90°:
-  // - Dengan kalibrasi: bandingkan perubahan verticalRatio terhadap baseVerticalRatio.
-  // - Tanpa kalibrasi: gunakan rasio default ergonomis kamera laptop (~0.48-0.55).
-  const referenceRatio = calibration?.baseVerticalRatio ?? 0.48;
-  const ratioFactor = clamp(verticalRatio / Math.max(referenceRatio, 0.15), 0.35, 1.15);
+  // Metrik 2: deviasi lateral — penyimpangan sudut antara garis bahu dan garis
+  // kepala terhadap 90° (rumus lama untuk deteksi miring kiri/kanan).
+  const shoulderDx = rightShoulder.x - leftShoulder.x;
+  const shoulderDy = rightShoulder.y - leftShoulder.y;
+  const neckDx = headX - shoulderMidX;
+  const neckDy = headY - shoulderMidY;
+  const dotProduct = shoulderDx * neckDx + shoulderDy * neckDy;
+  const magnitudeProduct = Math.max(
+    Math.hypot(shoulderDx, shoulderDy) * Math.hypot(neckDx, neckDy),
+    1e-6,
+  );
+  const neckShoulderAngleDeg =
+    (Math.acos(clamp(dotProduct / magnitudeProduct, -1, 1)) * 180) / Math.PI;
+  const lateralDeviation = Math.abs(90 - neckShoulderAngleDeg);
 
-  const baseAngle = calibration ? calibration.thetaBase : 84;
-  const angleFromRatio = baseAngle * ratioFactor;
-  const lateralPenalty = horizontalOffset * 18;
-  const rawAngleDeg = clamp(angleFromRatio - lateralPenalty, 30, 90);
+  // Metrik 3: konversi penurunan postur menjadi estimasi sudut efektif 0°-90°.
+  // Tanpa kalibrasi: baseNeckRatio default ergonomis (0.45) dan lebar bahu frame
+  // ini sebagai acuan sehingga leanForward = 0.
+  const baseNeckRatio = Math.max(calibration?.baseNeckRatio ?? DEFAULT_BASE_NECK_RATIO, 0.15);
+  const baseShoulderWidth = Math.max(calibration?.baseShoulderWidth ?? shoulderWidth, 0.08);
+  const slouchDrop = Math.max(0, (baseNeckRatio - neckRatio) / baseNeckRatio);
+  const leanForward = Math.max(0, (shoulderWidth - baseShoulderWidth) / baseShoulderWidth);
+
+  const rawAngleDeg = clamp(90 - slouchDrop * 85 - leanForward * 45 - lateralDeviation, 30, 90);
 
   return {
     hasReliablePose: true,
     avgConfidence,
     angleDeg: Math.round(rawAngleDeg),
-    verticalRatio: Number(verticalRatio.toFixed(3)),
+    neckRatio: Number(neckRatio.toFixed(3)),
+    shoulderWidth: Number(shoulderWidth.toFixed(3)),
+    lateralDeviation: Number(lateralDeviation.toFixed(1)),
   };
 }
 
