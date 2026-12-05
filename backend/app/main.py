@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core import errors
 from app.core.config import VERCEL_ORIGIN_REGEX, settings
-from app.routers import auth, lbp, sessions
+from app.routers import ai_coach, auth, exercises, lbp, sessions
 from app.schemas.auth import ErrorResponse
 from app.schemas.health import HealthResponse
 
@@ -19,7 +19,9 @@ app = FastAPI(
     description=(
         "Backend ErgoPulse — Smart Ergonomic Study/Work Companion. "
         "Fondasi Fitur 1: CORS frontend, verifikasi JWT Supabase, dan health check. "
-        "Fitur 2: skrining baseline & kalkulator risiko LBP (POST /api/lbp-assessments)."
+        "Fitur 2: skrining baseline & kalkulator risiko LBP (POST /api/lbp-assessments). "
+        "Fitur 5: AI Ergonomic Coach (POST /api/ai-coach) dengan fallback rule-based. "
+        "Fitur 6: katalog Micro-Exercise & MET tracker (POST /api/exercise-logs)."
     ),
 )
 
@@ -37,6 +39,8 @@ errors.register_error_handlers(app)
 app.include_router(auth.router)
 app.include_router(lbp.router)
 app.include_router(sessions.router)
+app.include_router(ai_coach.router)
+app.include_router(exercises.router)
 
 
 @app.get("/", tags=["Health"], summary="Info API")
