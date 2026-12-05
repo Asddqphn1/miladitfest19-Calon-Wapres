@@ -7,9 +7,10 @@ from typing import Any
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from supabase import Client
+from supabase import Client, create_client
 from supabase_auth.errors import AuthApiError, AuthInvalidJwtError, AuthSessionMissingError
 
+from .config import settings
 from .supabase import get_admin_client
 
 bearer_scheme = HTTPBearer(auto_error=False, description="Access token dari Supabase Auth (Bearer)")
@@ -74,3 +75,42 @@ async def get_current_user(
         "email": getattr(user, "email", None),
         "full_name": metadata.get("full_name"),
     }
+
+
+def get_user_client(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> Client:
+    """Client Supabase yang bertindak atas nama pengguna (Bearer JWT Supabase).
+
+    Header Authorization diisi token pengguna sehingga kebijakan RLS
+    ``auth.uid() = user_id`` tetap berlaku untuk query tulis/baca miliknya.
+    Berbeda dengan ``get_admin_client`` (service role, untuk agregasi lintas
+    pengguna), client ini tidak melewati RLS.
+    """
+    if credentials is None or not credentials.credentials.strip():
+        raise HTTPException(
+            detail="Token tidak ditemukan. Sertakan header Authorization: Bearer <access_token>.",
+            **_UNAUTHORIZED,
+        )
+
+    if not settings.supabase_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Database belum dikonfigurasi. Lengkapi SUPABASE_URL dan "
+                "SUPABASE_SERVICE_ROLE_KEY pada backend/.env lalu restart server."
+            ),
+        )
+
+    try:
+        client = create_client(settings.supabase_url, settings.supabase_service_role_key)
+        # Token sudah diverifikasi oleh get_current_user; di sini dipakai sebagai
+        # identitas PostgREST agar kebijakan RLS milik pengguna berlaku.
+        client.postgrest.auth(credentials.credentials)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Konfigurasi koneksi Supabase tidak valid. Periksa SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY.",
+        ) from exc
+    return client
+
