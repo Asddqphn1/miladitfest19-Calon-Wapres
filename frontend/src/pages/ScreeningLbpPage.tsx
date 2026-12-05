@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
+import { AiCoachCard } from '@/components/AiCoachCard';
 import { LbpProfileSummary } from '@/components/lbp/LbpProfileSummary';
 import { LbpRiskCard } from '@/components/lbp/LbpRiskCard';
 import { LbpScreeningForm } from '@/components/lbp/LbpScreeningForm';
@@ -17,11 +18,24 @@ import {
 
 export function ScreeningLbpPage() {
   const user = useAppStore((state) => state.user);
+  const goodPosturePct = useAppStore((state) => state.good_posture_pct);
+  const slouchCount = useAppStore((state) => state.slouch_count);
+  const lastFocusSession = useAppStore((state) => state.lastFocusSession);
+  const requestCoachAdvice = useAppStore((state) => state.requestCoachAdvice);
+
   const latestAssessment = useLbpStore((state) => state.latestAssessment);
   const saveAssessment = useLbpStore((state) => state.saveAssessment);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const assessment = resolveOwnAssessment(latestAssessment, user?.id);
+
+  const defaultCoachRequest = {
+    sitting_hours: assessment?.sitting_hours ?? 6,
+    good_posture_pct: lastFocusSession?.good_posture_pct ?? goodPosturePct,
+    slouch_count: lastFocusSession?.slouch_count ?? slouchCount,
+    pain_scale: assessment?.pain_scale ?? 0,
+    weekly_met: assessment?.ipaq_met ?? 0,
+  };
 
   const handleSubmit = async (values: LbpScreeningFormValues) => {
     setSubmitError(null);
@@ -29,6 +43,14 @@ export function ScreeningLbpPage() {
       const result = await createLbpAssessment(toLbpAssessmentRequest(values));
       saveAssessment(result);
       toast.success(`Skrining tersimpan. Risiko LBP Anda: ${result.risk_level}.`);
+
+      void requestCoachAdvice({
+        sitting_hours: result.sitting_hours,
+        good_posture_pct: lastFocusSession?.good_posture_pct ?? goodPosturePct,
+        slouch_count: lastFocusSession?.slouch_count ?? slouchCount,
+        pain_scale: result.pain_scale,
+        weekly_met: result.ipaq_met,
+      });
     } catch (error) {
       const message =
         error instanceof ApiClientError
@@ -54,7 +76,7 @@ export function ScreeningLbpPage() {
           </div>
           <Badge>
             <ShieldCheck className="h-3.5 w-3.5" />
-            Fitur 2 • Skrining Baseline LBP
+            Fitur 2 &amp; 5 • Skrining LBP + AI Coach
           </Badge>
         </div>
 
@@ -65,6 +87,7 @@ export function ScreeningLbpPage() {
 
           <div className="space-y-6 lg:col-span-5">
             {assessment ? <LbpRiskCard assessment={assessment} /> : null}
+            <AiCoachCard defaultRequest={defaultCoachRequest} />
             <LbpProfileSummary assessment={assessment} />
           </div>
         </div>

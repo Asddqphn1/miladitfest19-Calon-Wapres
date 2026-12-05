@@ -15,6 +15,7 @@ import { ApiClientError, createFocusSession } from '@/lib/api';
 import { playBreakBellChime, unlockAudioContext } from '@/lib/audioAlert';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/useAppStore';
+import { useLbpStore } from '@/stores/useLbpStore';
 import type { FocusSessionResponse } from '@/types';
 import {
   ACTIVE_BREAK_MOVEMENTS,
@@ -23,6 +24,7 @@ import {
   getBreakStepDurationMs,
   MAX_SNOOZE_PER_SESSION,
 } from '@/utils/focusTimer';
+import { resolveOwnAssessment } from '@/utils/lbpValidation';
 
 export function ActiveBreakModal() {
   const user = useAppStore((state) => state.user);
@@ -36,6 +38,7 @@ export function ActiveBreakModal() {
 
   const snoozeActiveBreak = useAppStore((state) => state.snoozeActiveBreak);
   const completeFocusSession = useAppStore((state) => state.completeFocusSession);
+  const requestCoachAdvice = useAppStore((state) => state.requestCoachAdvice);
 
   const isOpen = timerState.status === 'BREAK_ACTIVE';
   const stepDurationMs = getBreakStepDurationMs(demoMode);
@@ -118,6 +121,27 @@ export function ActiveBreakModal() {
         const saved = await createFocusSession(payload);
         completeFocusSession(saved, durationMin);
 
+        const latestAssessment = resolveOwnAssessment(
+          useLbpStore.getState().latestAssessment,
+          user?.id,
+        );
+        const sittingHours =
+          latestAssessment?.sitting_hours ??
+          Number(
+            Math.min(
+              24,
+              (state.dailySittingMinutes + durationMin) / 60,
+            ).toFixed(1),
+          );
+
+        void requestCoachAdvice({
+          sitting_hours: sittingHours,
+          good_posture_pct: saved.good_posture_pct,
+          slouch_count: saved.slouch_count,
+          pain_scale: latestAssessment?.pain_scale ?? 0,
+          weekly_met: latestAssessment?.ipaq_met ?? 0,
+        });
+
         if (breakCompleted) {
           toast.success(
             `Active Break selesai! Daily streak Anda: ${saved.streak.daily_streak} hari.`,
@@ -145,6 +169,28 @@ export function ActiveBreakModal() {
             },
           };
           completeFocusSession(localFallback, durationMin);
+
+          const latestAssessment = resolveOwnAssessment(
+            useLbpStore.getState().latestAssessment,
+            user?.id,
+          );
+          const sittingHours =
+            latestAssessment?.sitting_hours ??
+            Number(
+              Math.min(
+                24,
+                (state.dailySittingMinutes + durationMin) / 60,
+              ).toFixed(1),
+            );
+
+          void requestCoachAdvice({
+            sitting_hours: sittingHours,
+            good_posture_pct: localFallback.good_posture_pct,
+            slouch_count: localFallback.slouch_count,
+            pain_scale: latestAssessment?.pain_scale ?? 0,
+            weekly_met: latestAssessment?.ipaq_met ?? 0,
+          });
+
           toast.success(
             breakCompleted
               ? 'Active Break selesai (tersimpan di Mode Demo Lokal).'
@@ -163,7 +209,7 @@ export function ActiveBreakModal() {
         setIsSubmitting(false);
       }
     },
-    [authProvider, completeFocusSession, dailyStreak, isSubmitting, user?.id],
+    [authProvider, completeFocusSession, dailyStreak, isSubmitting, requestCoachAdvice, user?.id],
   );
 
   const handleSnooze = async () => {
