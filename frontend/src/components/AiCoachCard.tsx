@@ -71,7 +71,7 @@ export function AiCoachCard({ defaultRequest }: AiCoachCardProps) {
               {coachAdvice.source === 'ai' ? (
                 <>
                   <Sparkles className="h-3 w-3" />
-                  Gemini 2.5 Flash
+                  AI Coach (LLM)
                 </>
               ) : (
                 <>

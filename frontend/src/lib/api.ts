@@ -260,7 +260,9 @@ export async function fetchAiCoachAdvice(input: CoachRequest): Promise<CoachResp
   const response = await apiClient<CoachResponse>('/api/ai-coach', {
     method: 'POST',
     body: JSON.stringify(sanitizedPayload),
-    timeoutMs: 10000,
+    // LLM live butuh 9-30 detik (timeout backend 60 detik); 10 detik terbukti
+    // memutus request sebelum DeepSeek selesai menjawab.
+    timeoutMs: 65000,
   });
 
   if (

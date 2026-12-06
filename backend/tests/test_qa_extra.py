@@ -17,6 +17,8 @@ os.environ.setdefault("SUPABASE_URL", "https://dummy-project.supabase.co")
 os.environ.setdefault("SUPABASE_SERVICE_ROLE_KEY", "dummy-service-role-key")
 os.environ.setdefault("CORS_ORIGINS", "http://localhost:5173")
 os.environ.pop("GEMINI_API_KEY", None)
+# Cegah load_dotenv memuat key asli dari backend/.env agar suite tidak memanggil LLM live.
+os.environ.setdefault("DEEPSEEK_API_KEY", "")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -92,6 +94,22 @@ def authed():
         yield
     finally:
         app.dependency_overrides.clear()
+
+
+@contextmanager
+def no_llm_keys():
+    """Matikan DeepSeek & Gemini di level settings agar test fallback deterministik."""
+    from app.core.config import settings
+
+    original_ds = settings.deepseek_api_key
+    original_g = settings.gemini_api_key
+    settings.deepseek_api_key = ""
+    settings.gemini_api_key = ""
+    try:
+        yield
+    finally:
+        settings.deepseek_api_key = original_ds
+        settings.gemini_api_key = original_g
 
 
 
@@ -314,7 +332,7 @@ def test_exercise_log_case_sensitive_exercise_id():
 
 
 def test_ai_coach_minimal_payload_uses_defaults():
-    with authed():
+    with authed(), no_llm_keys():
         res = client.post("/api/ai-coach", json={"sitting_hours": 3}, headers=AUTH)
     assert res.status_code == 200, res.text
     body = res.json()

@@ -2,206 +2,178 @@
 
 | | |
 |---|---|
-| **Tanggal / waktu uji** | 5 Desember 2026, 12:45–13:20 WIB |
-| **Environment** | Windows 11, Python 3.13.1 (FastAPI 0.115.0, Pydantic 2.14.2, uvicorn 0.54.0), Node 24.22.1, Vite 6.4.6 |
-| **Backend yang diuji** | `uvicorn app.main:app` di `http://127.0.0.1:8000` (dijalankan TANPA `backend/.env` → `supabase: false`) |
-| **Frontend yang diuji** | Dev server Vite di `http://localhost:5173` (sudah berjalan) + `npm run build` + `npm run lint` |
-| **Akun uji** | `Aidil@gmail.com` / `123456` — **TIDAK DAPAT DIPAKAI** (lihat BLOCKED-B1) |
-| **Metode** | HTTP request nyata (httpx + Invoke-WebRequest), pytest dengan TestClient + dependency override, unit test utilitas FE via esbuild+node, build & lint FE |
+| **Tanggal / waktu uji** | 6 Desember 2026, 09:45–10:15 WIB |
+| **Environment** | Windows 11, Python 3.14.7 (backend `.venv`, FastAPI + Pydantic 2), Node 24.19.0, Vite 6 |
+| **Backend yang diuji** | `uvicorn app.main:app` di `http://127.0.0.1:8000` — dijalankan **DENGAN `backend/.env`** → `GET /health` → `"supabase": true`, DeepSeek terkonfigurasi |
+| **Frontend yang diuji** | Dev server Vite `http://localhost:5173` (sudah berjalan) + `npm run build` + `npm run lint` + 3 selfcheck bawaan repo |
+| **Akun uji** | `demo@ergopulse.app` / `ErgoPulseDemo2026!` (dari `.env`) — **login Supabase nyata BERHASIL** (user `e92c42b6-…-12b6907`) |
+| **Metode** | HTTP request nyata (httpx) termasuk login Supabase, tulis-baca DB nyata, pemanggilan LLM live; pytest; selfcheck FE via `node --experimental-strip-types`; `tsc -b && vite build`; `eslint .` |
 
 ---
 
 ## 1. Ringkasan Eksekutif
 
-- **Total kasus uji dieksekusi: 154** → **153 PASS · 1 FAIL · 1 BLOCKED** (pass rate **99,4%**).
-  - 27 probe HTTP live terhadap server uvicorn yang berjalan.
-  - 100 kasus pytest (82 test bawaan repo + 18 test edge-case QA baru di `backend/tests/test_qa_extra.py`).
-  - 24 unit test utilitas murni frontend (skema Zod, fallback coach, format timer, geometri postur).
-  - 3 pemeriksaan pipeline FE (`tsc -b && vite build`, `eslint .`, serve SPA dev server).
-- **Penilaian kesiapan:** Logika inti backend (kalkulasi risiko LBP, streak, MET tracker, fallback AI coach, validasi 422, penanganan error 401/404/405/503, CORS) **sehat dan konsisten — tidak ditemukan bug Critical/High**. Satu temuan fungsional sedang: **route `/micro-exercise` tidak ada** sehingga tombol rekomendasi latihan buntu dan seluruh Fitur 6 sisi frontend belum dibangun. Pengujian end-to-end berbasis data nyata (login Supabase, simpan ke DB) **BLOCKED** karena `backend/.env` dan `frontend/.env` tidak ada di mesin ini.
+- **28 probe HTTP live** (termasuk login Supabase, tulis-baca DB nyata, dan **panggilan AI live**) → **27 PASS · 1 FAIL**.
+- **126 test pytest** → **126 PASS** (setelah 1 perbaikan isolasi env, lihat F-4).
+- **3 selfcheck FE bawaan repo** (`selfcheck-micro-exercise`, `selfcheck-leaderboard`, `selfcheck-posture`) → **semua PASS**.
+- **Pipeline FE**: `tsc -b && vite build` ✓ (7,5 s) · `eslint .` ✓ (exit 0) · 6 route dev server → 200.
+- **AI Coach live: BERFUNGSI.** `POST /api/ai-coach` dengan `DEEPSEEK_API_KEY` → `source="ai"`, jawaban Bahasa Indonesia valid 3 poin, latensi terukur **12,39 s** (panggilan kedua 0,28 s).
+- **Dua bug baru ditemukan dan sudah diperbaiki saat pengujian ini**: (1) timeout FE 10 detik memutus request AI yang butuh 9–30 detik, (2) badge FE salah label "Gemini 2.5 Flash" padahal provider live DeepSeek.
+- **Satu kegagalan tersisa (F-1, MEDIUM, konfigurasi)**: seluruh alur buat/gabung grup (Fitur 7) ditolak RLS karena `SUPABASE_SERVICE_ROLE_KEY` berisi *publishable key*, bukan *service role/secret key*. Bukan bug kode.
+- **Status vs laporan 5 Desember**: BUG-1 (`/micro-exercise` tidak ada) **SUDAH DIPERBAIKI** — halaman + route + pemanggilan `POST /api/exercise-logs` kini ada. Fitur 7 (grup + leaderboard) **SUDAH DIBANGUN** (backend + FE). Blokir B1 (data nyata) dan B2 (AI live) dari laporan sebelumnya **kini terbuka dan teruji**.
 
 ---
 
-## 2. Inventarisasi Fitur & Endpoint
+## 2. Hasil Pengujian Live E2E (data & DB nyata)
 
-### 2.1 Backend (sumber: `backend/app/main.py`, 5 router, diverifikasi via `GET /openapi.json`)
+Sumber kebenaran: `backend/app/main.py` (6 router, 11 path via `GET /openapi.json`). Semua request di bawah dieksekusi nyata terhadap server yang berjalan; payload tersimpan ke Supabase proyek demo.
 
-| # | Method & Path | Fitur (PRD) | Auth |
+### 2.1 Publik, CORS, error handler
+
+| ID | Skenario | Status | Hasil |
 |---|---|---|---|
-| 1 | `GET /` | Info API | Publik |
-| 2 | `GET /health` | Health check (Fitur 1) | Publik |
-| 3 | `GET /docs`, `GET /openapi.json` | Dokumentasi otomatis | Publik |
-| 4 | `GET /api/auth/me` | Verifikasi JWT Supabase (Fitur 1) | Bearer |
-| 5 | `POST /api/lbp-assessments` | Skrining & kalkulator risiko LBP (Fitur 2) | Bearer |
-| 6 | `GET /api/lbp-assessments/latest` | Hasil skrining terbaru (Fitur 2) | Bearer |
-| 7 | `POST /api/focus-sessions` | Log sesi fokus + daily streak (Fitur 4) | Bearer |
-| 8 | `POST /api/ai-coach` | AI Coach Gemini 2.5 Flash + fallback (Fitur 5) | Bearer |
-| 9 | `POST /api/exercise-logs` | Micro-Exercise & MET tracker (Fitur 6) | Bearer |
+| L-01 | `GET /health` | PASS | 200, `"supabase": true` |
+| L-02 | `GET /` | PASS | 200, `ErgoPulse API` |
+| L-03 | `GET /docs` | PASS | 200 (Swagger) |
+| L-04 | `GET /openapi.json` | PASS | 200, 11 path (termasuk 3 endpoint grup baru) |
+| L-05 | `GET /endpoint-tidak-ada` | PASS | 404 pesan Indonesia |
+| L-06 | `POST /health` | PASS | 405 pesan Indonesia |
+| L-07 | OPTIONS origin `evil.example.com` | PASS | 400, diblokir |
+| L-08 | OPTIONS origin `localhost:5173` | PASS | 200 + `allow-origin` |
+| L-09 | OPTIONS `POST /api/ai-coach` + header Authorization | PASS | 200 (preflight FE aman) |
+| C-05 | OPTIONS `https://ergopulse.vercel.app` | PASS | 200 + `allow-origin` (subdomain 1 tingkat) |
+| C-06 | OPTIONS `https://evil.com.vercel.app` (nested) | PASS | 400, diblokir |
 
-### 2.2 Frontend (sumber: `frontend/src/routes/AppRoutes.tsx`, `pages/`, `components/`)
+### 2.2 Auth (JWT Supabase nyata)
 
-| # | Halaman / Komponen | Fitur |
-|---|---|---|
-| 1 | `LoginPage` | Form login Supabase + Quick Demo Login (JWT lokal) + banner .env belum diisi |
+| ID | Skenario | Status | Hasil |
+|---|---|---|---|
+| L-10 | `GET /api/auth/me` tanpa token | PASS | 401 `Token tidak ditemukan…` |
+| L-11 | Token ngawur (diverifikasi ke Supabase) | PASS | 401 `Sesi tidak valid…` (4,47 s — cek nyata ke Auth API) |
+| L-12 | Scheme `Basic` | PASS | 401 |
+| L-13 | **Login Supabase** `demo@ergopulse.app` | PASS | 200 + `access_token` |
+| L-14 | `GET /api/auth/me` token nyata | PASS | 200 `{email, full_name: "Demo Mahasiswa ErgoPulse"}` |
 
----
+### 2.3 Fitur 2/4/6 — alur data nyata (tulis + baca Supabase)
 
-## 3. Tabel Ringkasan Hasil Pengujian
+| ID | Skenario | Status | Hasil |
+|---|---|---|---|
+| L-15 | `POST /api/lbp-assessments` (7,5 jam, REBA 5, MET 300, nyeri 2) | PASS | 201, **Sedang / skor 45 / badge Kuning** |
+| L-16 | `GET /api/lbp-assessments/latest` | PASS | 200, skor & id konsisten (deterministik) |
+| L-17 | `sitting_hours: 25` | PASS | 422 pesan Indonesia |
+| L-18 | `POST /api/focus-sessions` break selesai | PASS | 201, `stretch_minutes=3`, **streak=2** |
+| L-19 | Sesi kedua hari yang sama | PASS | 201, streak tetap 2 (aturan hari benar) |
+| L-20 | `duration_min: -1` | PASS | 422 |
+| L-21 | `POST /api/exercise-logs` lower-back-relief 10 mnt | PASS | 201, **met_minutes=35** (kolom GENERATED), weekly 35/600 → 6%, streak 2 |
+| L-22 | `exercise_id: "zumba"` (di luar katalog) | PASS | 422 |
 
-Status **PASS** = hasil eksekusi nyata sesuai ekspektasi. "via TC" = dieksekusi lewat FastAPI TestClient dengan dependency override (kode aplikasi asli berjalan; Supabase di-fake), karena live E2E dengan data nyata diblokir environment (tanpa `.env`).
+### 2.4 Fitur 7 — Grup & Leaderboard
 
-| ID | Fitur / Endpoint (Method & Path) | Skenario Uji | Status | HTTP Code / Ringkasan Hasil | Severity |
-|---|---|---|---|---|---|
-| H-01 | `GET /` | Happy path info API | PASS | 200 `{"service":"ErgoPulse API","docs":"/docs","health":"/health"}` | - |
-| H-02 | `GET /health` | Happy path + flag konfigurasi | PASS | 200 `supabase: false` (tanpa .env) | - |
-| H-03 | `GET /docs` | Swagger UI tersedia | PASS | 200 | - |
-| H-04 | `GET /openapi.json` | Kontrak API lengkap | PASS | 200, 8 path terdaftar | - |
-| H-05 | `GET /endpoint-tidak-ada` | Negative: resource 404 | PASS | 404 `{"detail":"Endpoint atau data tidak ditemukan."}` | - |
-| H-06 | `POST /health` | Negative: method salah | PASS | 405 pesan Indonesia | - |
-| C-01 | OPTIONS `/health` | CORS origin `localhost:5173` | PASS | 200 + `access-control-allow-origin` | - |
-| C-02 | OPTIONS `/health` | CORS origin `*.vercel.app` | PASS | 200 + allow-origin | - |
-| C-03 | OPTIONS `/health` | CORS origin asing (`evil.example.com`) | PASS | 400 "Disallowed CORS origin", tanpa header allow-origin | - |
-| C-04 | OPTIONS `/health` | CORS nested (`evil.com.vercel.app`) | PASS | 400, diblokir (regex hanya subdomain 1 tingkat) | - |
-| A-01 | `GET /api/auth/me` | Negative: tanpa token | PASS | 401 `Token tidak ditemukan...` | - |
-| A-02 | `GET /api/auth/me` | Negative: `Authorization: Bearer` (token kosong) | PASS | 401 | - |
-| A-03 | `GET /api/auth/me` | Happy path token valid | **BLOCKED** | 503 — Supabase tidak dikonfigurasi (env), bukan bug kode | - |
-| A-04 | `GET /api/auth/me` | Negative: scheme `Basic` | PASS | 401 (HTTPBearer menolak non-Bearer) | - |
-| P-01..P-05 | 5 endpoint POST/GET ber-data | Negative: tanpa token | PASS | Semuanya 401 dengan `WWW-Authenticate: Bearer` | - |
-| V-01..03 | 3 endpoint POST ber-data | Urutan dependensi: token dummy + body invalid | PASS | 503 (auth dieksekusi sebelum validasi nilai; perilaku konsisten) | - |
-| X-01 | `POST /api/lbp-assessments` | Edge: body bukan JSON valid, tanpa token | PASS (catatan L3) | 422 `bukan JSON yang valid` (422 muncul sebelum auth) | Low |
-| M-01 | `DELETE /api/ai-coach` | Negative: method tidak diizinkan | PASS | 405 | - |
-| M-02 | `GET /api/lbp-assessments` | Negative: list tidak tersedia | PASS | 405 | - |
-| T-04 | `POST /api/focus-sessions` | Happy path tanpa break; break pertama kali; streak tetap (hari sama); lanjut dari kemarin; reset setelah gap (via TC) | PASS | 201; stretch default 3; streak 1/3/5/1; `profiles` tidak di-query saat break=False | - |
-| T-04 | `POST /api/focus-sessions` | Negative: 6 out-of-range + field hilang (via TC) | PASS | 422 semua | - |
-| T-04 | Unit `next_streak` | 4 aturan hari (via TC) | PASS | (1,True)/(5,True)/(3,False)/(1,True) | - |
-| T-05 | `POST /api/ai-coach` | Tanpa GEMINI_API_KEY → fallback; key ada → `source=ai`; Gemini error → fallback; 6 out-of-range; field wajib hilang (via TC) | PASS | 200 (fallback/ai), 422; tidak pernah 500 | - |
-| T-05 | Unit `llm_coach` | Parse JSON, strip markdown fence, tolak respons tidak lengkap/garbage, prompt berisi angka (via TC) | PASS | Semua | - |
-| T-06 | `POST /api/exercise-logs` | Happy path + streak + weekly progress; hari sama; multi-log; target kustom; cap 100% (via TC) | PASS | 201, met_minutes 35/15/55, progress 6/9/35/100, urutan query benar | - |
-| T-06 | `POST /api/exercise-logs` | Negative: 5 payload invalid + FK/DB/network (via TC) | PASS | 422 / 404 / 503 | - |
-| T-06 | Katalog latihan | 4 latihan + nama/MET sama dengan FE (via TC) | PASS | `desk-mobility`, `lower-back-relief`, `energizer-cardio`, `core-spine-stability` | - |
-| Q-01..Q-18 | QA edge tambahan (`backend/tests/test_qa_extra.py`) | String numerik diterima; null ditolak; bool→int dikoerasi; REBA pecahan ditolak; boundary max (skor 90); field ekstra diabaikan; `{}`/array ditolak; 3 desimal ditolak; fokus `duration_min` 0 & 1440; `stretch_minutes: 0` eksplisit menang; durasi latihan 1 & 60; exercise_id case-sensitive; coach payload minimal; optional null ditolak; POST duplikat = 2 baris | PASS | 18/18 sesuai perilaku Pydantic 2.14 & logika layanan | L2 |
-| F-01..F-24 | Unit utilitas FE (esbuild+node) | Skema LBP (6 kasus), REBA sum, rekomendasi, kepemilikan hasil; login/register Zod (5 kasus); sanitize coach; fallback lokal; format timer (3 kasus); geometri postur (5 kasus: landmark kurang, confidence rendah, tegak 90°, bungkuk <70°, deviasi kalibrasi) | PASS | 24/24 | - |
-| FE-BUILD | `npm run build` | `tsc -b && vite build` | PASS | 1701 modules, built 2.55s, tanpa error | - |
-| FE-LINT | `npm run lint` | `eslint .` | PASS | exit 0 | - |
-| FE-DEV | `http://localhost:5173` (+ `/login`, `/workspace`) | Dev server melayani SPA | PASS | 200 semua route (SPA fallback) | - |
-| FE-PREFLIGHT | OPTIONS `/api/ai-coach` | CORS preflight POST + header Authorization | PASS | 200, `allow-origin: http://localhost:5173` | - |
-| BUG-1 | Navigasi FE: tombol rekomendasi latihan | Klik kartu latihan di `LbpRiskCard` | **FAIL** | Redirect ke `/workspace` (route `/micro-exercise` tidak ada) | **Medium** |
+| ID | Skenario | Status | Hasil |
+|---|---|---|---|
+| L-23 | `POST /api/groups` "QA Live Group" | **FAIL** | **503 RLS** — lihat F-1 |
+| L-26 | `GET /api/groups/ZZZZZZ/leaderboard` | PASS | 404 `Kode grup tidak ditemukan…` |
+| L-27 | `GET /api/groups/ABC/leaderboard` (format salah) | PASS | 422 |
 
----
+Happy path buat/join/leaderboard **tidak dapat dieksekusi** karena diblokir F-1 (konfigurasi key), bukan logika: 404/422 berjalan benar, dan unit test `test_feature7.py` (fake client) lolos semua.
 
-## 4. Detail Temuan Bug & Kegagalan
+### 2.5 Fitur 5 — AI Coach (LLM live)
 
-### 4.1 BUG-1 (Medium): Route `/micro-exercise` tidak ada — tombol rekomendasi latihan buntu
+| ID | Skenario | Status | Hasil |
+|---|---|---|---|
+| L-28 | `POST /api/ai-coach` payload lengkap (7,5j, postur 65%, bungkuk 6x, nyeri 2, MET 450) | PASS | **200, `source="ai"`, latensi 12,39 s** |
+| L-29 | `sitting_hours: 7.555` (3 desimal) | PASS | 422 |
+| L-30 | Payload minimal (`sitting_hours` saja) | PASS | 200, `source="ai"`, 0,28 s |
 
-- **Lokasi:** `frontend/src/components/lbp/LbpRiskCard.tsx:119` (`<Link to="/micro-exercise">`) vs `frontend/src/routes/AppRoutes.tsx` (tidak ada route `/micro-exercise`).
-- **Langkah reproduksi:**
-  1. Jalankan FE (`npm run dev`) dan login (atau Quick Demo Login).
-  2. Buka `/screening-lbp`, isi form skrining valid (mis. duduk 7.5 jam, nyeri 2) → hasil risiko tampil.
-  3. Pada kartu risiko, klik salah satu rekomendasi latihan (mis. "Lower Back Relief").
-- **Expected:** dibawa ke halaman Katalog Micro-Exercise untuk memulai latihan (PRD Fitur 6).
-- **Actual:** route `/micro-exercise` jatuh ke `<Route path="*">` → `RootRedirect` → diarahkan balik ke `/workspace`. Halaman latihan tidak pernah muncul. Karena itu juga `POST /api/exercise-logs` tidak pernah dipanggil dari FE (diverifikasi grep seluruh `src/`): MET tracker hanya hidup di backend.
-- **Dugaan akar masalah:** Fitur 6 sisi frontend belum dibangun (halaman + timer latihan), tetapi tautan pada kartu rekomendasi sudah dibuat menuju route yang belum ada.
+Cuplikan jawaban LLM live (DeepSeek `deepseek-v4.1-god` via relay OpenAI-compatible, prompt Indonesia, JSON divalidasi `CoachResponse`):
 
-### 4.2 Temuan Low (tidak mengganggu rilis, layak dirapikan)
+- **evaluation**: "Duduk 7,5 jam per hari dengan postur baik hanya 65% dan 6 kali peringatan membungkuk menunjukkan risiko nyeri punggung bawah sedang. Nyeri 2/10 yang sudah muncul serta aktivitas fisik di bawah target WHO (450 dari 600 MET-menit) perlu segera diatasi."
+- **desk_fix**: "Atur kursi agar punggung bersandar penuh dan kedua kaki menapak lantai, lalu naikkan layar laptop sejajar mata… Berdiri dan berjalan 2-3 menit setiap 30-45 menit duduk."
+- **recommended_exercise**: "Lower Back Relief selama 5-10 menit, berisi peregangan cat-cow dan knee-to-chest…"
 
-- **L1 — Label timer tidak konsisten:** `AdaptiveTimer.tsx:196` menampilkan "Target 5 mnt" untuk mode normal, padahal `FOCUS_DURATION_MS = 1 * 60 * 1000` (1 menit, `focusTimer.ts:5`). PRD menyebut 45 menit; nilai 1 menit tampak sengaja untuk demo, tetapi labelnya tidak diubah. Perbaikan: samakan label dengan konstanta.
-- **L2 — Pydantic menerima `bool` untuk field `int`:** `reba_score: true` diterima dan dikoerasi menjadi `1` (diverifikasi langsung: Pydantic 2.14.2 lax mode, `True→1`, `False→0`, `5.5→ValidationError`). Dampak kecil; bila ingin ketat tambahkan `field` validator atau strict mode.
-- **L3 — Urutan validasi vs auth tidak konsisten:** body JSON yang secara sintaksis rusak menghasilkan `422` **sebelum** pengecekan auth (probe X-01: 422 tanpa token), sedangkan nilai invalid dengan JSON valid menghasilkan `401` lebih dulu (probe V-01..03). Tidak ada kebocoran data; hanya inkonsistensi urutan.
-
-### 4.3 Yang secara eksplisit TIDAK ditemukan bermasalah
-
-- Kalkulasi risiko LBP: seluruh bobot, threshold 30/60, batas WHO, determinisme — sesuai dokumen (termasuk kasus batas skor maksimum 90 ketika MET tinggi).
-- Streak: 4 aturan hari (pertama/kemarin/hari ini/putus) benar, dan `profiles` tidak di-query saat `break_completed=false`.
-- Validasi 422: field, pesan Indonesia (termasuk "di belakang koma"), dan penanganan `{}`/array/field ekstra benar.
-- Penanganan error DB: FK → 404, RLS → 503, DB down/network → 503; tidak ada 500 yang bocor.
-- CORS: origin diizinkan tepat (localhost:5173 + `*.vercel.app` satu tingkat), origin asing diblokir.
-- Geometri postur FE: landmark tidak lengkap/confidence rendah ditolak; tegak = 90°; bungkuk <70°; deviasi kalibrasi >20° terdeteksi.
-
-| T-02 | `POST /api/lbp-assessments` | Happy path (via TC) | PASS | 201, risk Sedang/skor 45, badge Kuning, 2 rekomendasi, payload DB persis kontrak skema | - |
-| T-02 | `POST /api/lbp-assessments` | Negative: 7 kombinasi out-of-range (via TC) | PASS | 422 + field & pesan Indonesia tepat | - |
-| T-02 | `POST /api/lbp-assessments` | Edge: 2 desimal, field hilang, `{}`, array (via TC) | PASS | 422 semua | - |
-| T-02 | `POST /api/lbp-assessments` | Edge: FK profil tidak ada / RLS / DB down / network (via TC) | PASS | 404 / 503 / 503 / 503 dengan pesan Indonesia | - |
-| T-02 | `GET /api/lbp-assessments/latest` | Happy path + 404 kosong (via TC) | PASS | 200 (hitung ulang deterministik, skor 65 → Tinggi) / 404 | - |
-| T-02 | Kalkulator LBP (unit) | Best/worst/medium case, batas skor 30/60, batas WHO 600/599.99, determinisme (via TC) | PASS | Semua skor & badge sesuai bobot dokumen | - |
-
-| 2 | `RegisterPage` | Registrasi (full_name, role, gender, email, password + konfirmasi) + info konfirmasi email |
-| 3 | `ScreeningLbpPage` | Form skrining 4 parameter (Zod), kartu risiko LBP, rekomendasi 2 latihan, AI Coach card, ringkasan profil |
-| 4 | `WorkspacePage` | Adaptive Timer, Active Break modal, PostureCam (MediaPipe), streak, JWT viewer, health check card |
-| 5 | `RouteGuards` | `ProtectedRoute` / `PublicOnlyRoute` + redirect root |
-
-### 2.3 Yang TIDAK ditemukan dibangun (sesuai PRD §4)
-
-- **Fitur 6 (sisi FE):** halaman `/micro-exercise` (4 kartu latihan + timer) — tidak ada di routes; `POST /api/exercise-logs` tidak pernah dipanggil dari FE (hasil grep seluruh `src/`).
-- **Fitur 7:** endpoint `POST /api/groups`, `POST /api/groups/join`, `GET /api/groups/{code}/leaderboard` dan UI leaderboard — belum ada (skema DB `groups`, `group_members`, view `weekly_leaderboard_view` sudah ada di `backend/supabase/migration.sql`).
-- **Fitur 8:** indikator "100% On-Device AI" + FPS, Web Notifications, seeding — belum ada.
+Rantai provider sesuai desain: DeepSeek (jika `DEEPSEEK_API_KEY` ada) → Gemini → rule-based fallback; fallback terverifikasi di unit test (`source="fallback"` tanpa key / saat LLM error; tidak pernah 500).
 
 ---
 
-## 5. Daftar Item Terblokir (`BLOCKED`)
 
-### B1 — Seluruh jalur data nyata (Supabase) tidak dapat diuji E2E
+## 3. Temuan & Perbaikan
 
-- **Item terblokir:** `GET /api/auth/me` dengan token asli; `POST /api/lbp-assessments`, `GET /api/lbp-assessments/latest`, `POST /api/focus-sessions`, `POST /api/exercise-logs` dengan penyimpanan nyata; alur Login/Register Supabase di FE; seluruh alur produksi (login → skrining → kalibrasi → break → coach → leaderboard).
-- **Gejala terukur:** `GET /health` → `supabase: false`; request dengan `Authorization: Bearer <token apa pun>` → `503 "Database belum dikonfigurasi. Lengkapi SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY pada backend/.env..."`.
-- **Prasyarat agar dapat diuji:**
-  1. Buat file `backend/.env` berisi `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (dan opsional `GEMINI_API_KEY`) dari proyek Supabase aktif; restart uvicorn.
-  2. Buat file `frontend/.env` berisi `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
-  3. Jalankan `backend/supabase/migration.sql` di proyek Supabase tersebut (6 tabel + RLS + trigger profil + view leaderboard).
-  4. Pastikan akun `Aidil@gmail.com` / `123456` benar-benar ada di proyek Supabase itu, atau pakai akun yang terdaftar. Tanpa langkah ini akun tersebut tidak bisa login (bukan bug aplikasi; memang tidak ada backend auth yang terhubung).
+### F-1 (MEDIUM, konfigurasi — BELUM teratasi): Fitur 7 ditolak RLS Supabase
 
-### B2 — Integrasi Gemini 2.5 Flash live
+- **Bukti**: `POST /api/groups` → 503 `Penyimpanan ditolak kebijakan RLS Supabase…` (0,49 s).
+- **Akar masalah**: `backend/.env` mengisi `SUPABASE_SERVICE_ROLE_KEY` dengan **publishable key** (`sb_publishable_…`, setara anon). Client "service role" backend kini setara anon sehingga RLS tetap berlaku; tabel `groups` memang **sengaja tanpa policy INSERT** (desain: service role melewati RLS — lihat `backend/supabase/migration.sql` §4/§5 dan komentar `group_service.py`).
+- **Dampak**: buat grup, gabung grup, dan isi leaderboard tidak berfungsi di environment ini (baik dari FE maupun API). Endpoint read-only 404/422 tetap benar.
+- **Perbaikan**: isi `SUPABASE_SERVICE_ROLE_KEY` dengan **service role key** proyek (format baru `sb_secret_…` atau JWT `service_role` legacy) dari Supabase Dashboard → Settings → API, lalu restart uvicorn. Tidak ada perubahan kode.
 
-- **Status:** perilaku fallback terverifikasi lewat test (tanpa key → `source=fallback`, error LLM → fallback, respons valid → `source=ai`). Pemanggilan Gemini **sungguhan** tidak dijalankan karena `GEMINI_API_KEY` kosong.
-- **Prasyarat:** isi `GEMINI_API_KEY` di `backend/.env`, lalu `POST /api/ai-coach` dengan token valid.
+### F-2 (HIGH — SUDAH DIPERBAIKI): Timeout FE memutus jawaban AI
 
-### B3 — Uji browser E2E (klik nyata)
+- **Bukti**: latensi AI live terukur **12,39 s**, sementara `fetchAiCoachAdvice` (`frontend/src/lib/api.ts`) memakai `timeoutMs: 10000`. Di browser, request AI **selalu** dibunuh di detik ke-10 → toast "Koneksi ke server FastAPI timeout" + fallback lokal, padahal backend berhasil menjawab.
+- **Perbaikan**: `timeoutMs: 65000` (di atas batas 60 s backend) + komentar penyebab. `npm run build` & `npm run lint` lolos setelah perubahan.
 
-- Tidak ada tool browser automation (Playwright/Puppeteer tidak terpasang) dan akun/token tidak tersedia; interaksi DOM diverifikasi secara tidak langsung: dev server 200 pada semua route, `tsc`+`vite build` sukses, dan 24 unit test logika UI (skema form, timer, postur, fallback). Kamera/MediaPipe tidak dites (butuh izin kamera + model `public/mediapipe/` di browser).
+### F-3 (LOW — SUDAH DIPERBAIKI): Badge FE salah label provider
 
----
+- `AiCoachCard` menampilkan badge **"Gemini 2.5 Flash"** untuk setiap `source="ai"`, padahal provider live adalah DeepSeek. Diubah menjadi label netral **"AI Coach (LLM)"**.
 
-## 6. Rekomendasi Perbaikan Prioritas
+### F-4 (LOW — SUDAH DIPERBAIKI): Test QA tidak mengisolasi API key LLM
 
-1. **[Medium, bisa dikerjakan sekarang] Bangun halaman `/micro-exercise` + daftarkan route-nya**, atau sementara ganti `<Link to="/micro-exercise">` menjadi tombol non-navigasi sampai halaman ada. Halaman ini juga yang harus memanggil `POST /api/exercise-logs` agar MET tracker hidup (endpoint backend sudah teruji siap pakai). Perkiraan: setengah hari untuk halaman + timer sederhana; kartu katalog dan format respons backend sudah tersedia.
-2. **[Wajib sebelum rilis/demo] Lengkapi `backend/.env` dan `frontend/.env` + jalankan `migration.sql`**, lalu ulangi pengujian B1 di mesin nyata (atau langsung di URL produksi Vercel/Railway). Ini membuka 100% jalur data yang kini BLOCKED.
-3. **[Low] Samakan label timer** (`AdaptiveTimer.tsx:196`) dengan `FOCUS_DURATION_MS` (mis. "Target 1 mnt") atau ubah konstanta ke durasi PRD (45 menit) dan sesuaikan copy.
-4. **[Low, opsional] Perketat tipe bilangan bulat** (`reba_score`, `slouch_count`, `pain_scale`) agar `true/false` tidak dikoerasi, mis. `Field(strict=True)` atau validator eksplisit.
-5. **[Rencana Fitur 7] Implementasikan `POST /api/groups`, `POST /api/groups/join`, `GET /api/groups/{code}/leaderboard`** (skema DB + view `weekly_leaderboard_view` sudah disiapkan di `migration.sql`) beserta UI leaderboard.
-6. **[Rutin] Jadikan `backend/tests/test_qa_extra.py` bagian suite CI** — 18 kasus edge (type confusion, boundary, duplikasi) akan menangkap regresi validasi di masa depan.
+- `tests/test_qa_extra.py` hanya membuang `GEMINI_API_KEY`; sejak `backend/.env` berisi `DEEPSEEK_API_KEY`, test `test_ai_coach_minimal_payload_uses_defaults` memanggil **LLM live** dan gagal (`assert 'ai' == 'fallback'`).
+- **Perbaikan**: nonaktifkan key di level `settings` saat test (`no_llm_keys()` + `os.environ.setdefault("DEEPSEEK_API_KEY", "")`) mengikuti pola `test_feature5.py`. Suite kembali **126/126 PASS** dan bebas jaringan.
+
+### Yang tidak dapat diuji (batasan environment)
+
+- **Kamera/MediaPipe (`PostureCam`)**: butuh browser dengan izin kamera + model `public/mediapipe/`; tidak ada automation browser (Playwright tidak terpasang). Geometri postur terverifikasi via `selfcheck-posture.mjs` (tegak 87°, bungkuk 30°, deviasi kalibrasi terdeteksi).
+- **Klik E2E penuh**: tidak ada tool browser automation; alur UI diverifikasi melalui build, lint, 3 selfcheck, 6 route dev server 200, dan kontrak `api.ts` yang cocok dengan respons backend terukur.
 
 ---
 
-## 7. Reproduksi & Kebersihan Environment
+## 4. Ringkasan Status Fitur
 
-### Perintah reproduksi
+| Fitur | Backend | Frontend | Status |
+|---|---|---|---|
+| 1. Fondasi (CORS, health, auth JWT) | ✓ | ✓ | **Sehat** (L-01..L-14) |
+| 2. Skrining & kalkulator risiko LBP | ✓ | ✓ | **Sehat**, E2E DB nyata (L-15..L-17) |
+| 4. Timer adaptif + Active Break + streak | ✓ | ✓ | **Sehat**, streak terverifikasi live (L-18..L-20) |
+| 5. AI Ergonomic Coach | ✓ | ✓ | **Sehat** — LLM live `source=ai` (L-28..L-30); FE timeout diperbaiki (F-2) |
+| 6. Micro-Exercise & MET tracker | ✓ | ✓ | **Sehat**, met_minutes GENERATED benar (L-21..L-22); BUG-1 lama tutup |
+| 7. Grup & Leaderboard | ✓ | ✓ | **Terblokir konfigurasi** (F-1); logika lolos unit test; 404/422 benar |
+| 8. On-device AI posture (MediaPipe) | – | ✓ (kode) | Tidak diuji di browser (butuh kamera) |
+
+---
+
+## 5. Perubahan File (hasil sesi ini)
+
+| File | Perubahan |
+|---|---|
+| `backend/tests/test_qa_extra.py` | Isolasi `DEEPSEEK_API_KEY` (F-4) — test only, kode produksi tidak disentuh |
+| `frontend/src/lib/api.ts` | Timeout AI 10 s → 65 s (F-2) |
+| `frontend/src/components/AiCoachCard.tsx` | Badge "Gemini 2.5 Flash" → "AI Coach (LLM)" (F-3) |
+| `frontend/dist/*` | Hasil rebuild `npm run build` (mengikuti perubahan di atas) |
+| `test-report.md` | Laporan ini |
+
+Tidak ada perubahan pada kode produksi backend. Data uji (1 skrining, 2 sesi fokus, 1 log latihan) tersimpan di akun demo proyek Supabase — tidak ada data produksi yang tersentuh.
+
+---
+
+## 6. Reproduksi
 
 ```powershell
-# 1) Backend test suite (termasuk 18 test QA baru)
-cd backend
-python -m pip install -r requirements.txt
-python -m pytest tests -q          # hasil: 100 passed
+# Backend test suite (126 test, tanpa jaringan)
+cd backend; .\.venv\Scripts\python.exe -m pytest tests -q
 
-# 2) Backend live (tanpa .env, seperti saat pengujian)
-python -m uvicorn app.main:app --port 8000
+# Backend live (dengan .env: Supabase + DeepSeek)
+cd backend; .\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
 
-# 3) Probe HTTP manual
-curl.exe -i http://127.0.0.1:8000/health
-curl.exe -i http://127.0.0.1:8000/api/auth/me
-curl.exe -i -X POST http://127.0.0.1:8000/api/lbp-assessments -H "Content-Type: application/json" -d "{\"sitting_hours\":7.5,\"reba_score\":5,\"ipaq_met\":300}"
-curl.exe -i -X OPTIONS http://127.0.0.1:8000/health -H "Origin: https://evil.example.com" -H "Access-Control-Request-Method: GET"
-
-# 4) Frontend
+# Frontend
 cd frontend
-npm run build                      # tsc strict + vite build
-npm run lint                       # eslint, exit 0
-npm run dev                        # http://localhost:5173
+npm run build; npm run lint
+node --experimental-strip-types selfcheck-micro-exercise.mjs
+node --experimental-strip-types selfcheck-leaderboard.mjs
+node --experimental-strip-types selfcheck-posture.mjs
+npm run dev   # http://localhost:5173
+
+# AI live (butuh server + login Supabase untuk token)
+POST http://127.0.0.1:8000/api/ai-coach
+Authorization: Bearer <access_token>
+{"sitting_hours": 7.5, "good_posture_pct": 65, "slouch_count": 6, "pain_scale": 2, "weekly_met": 450}
 ```
-
-### Kebersihan environment
-
-- Server uvicorn yang dijalankan untuk pengujian (port 8000) **sudah dihentikan** setelah pengujian.
-- Dev server FE di port 5173 yang sudah berjalan sebelum pengujian **dibiarkan apa adanya** (milik environment pengguna).
-- File scratch pengujian (`_qa_*.py`, `_qa_*.txt`, `_qa_*.json`, `frontend/qa-utils-test.*`) **dihapus**. Yang dipertahankan hanya `backend/tests/test_qa_extra.py` (18 test regresi, mengikuti konvensi folder `tests/`) dan laporan ini.
-- Tidak ada data dummy yang tersimpan di database: pengujian data memakai fake client in-memory (dependency override), bukan Supabase nyata. **Tidak ada kode produksi yang diubah.**
-- Dependensi Python yang belum ada (`supabase`, `postgrest`, `google-genai`) dipasang via `python -m pip install -r backend/requirements.txt` agar server bisa dijalankan; ini instalasi environment, bukan perubahan source.
 
