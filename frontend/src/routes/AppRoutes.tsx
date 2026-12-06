@@ -1,6 +1,8 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute, PublicOnlyRoute } from '@/components/layout/RouteGuards';
+import { LeaderboardPage } from '@/pages/LeaderboardPage';
 import { LoginPage } from '@/pages/LoginPage';
+import { MicroExercisePage } from '@/pages/MicroExercisePage';
 import { RegisterPage } from '@/pages/RegisterPage';
 import { ScreeningLbpPage } from '@/pages/ScreeningLbpPage';
 import { WorkspacePage } from '@/pages/WorkspacePage';
@@ -45,6 +47,22 @@ export function AppRoutes() {
         element={
           <ProtectedRoute>
             <ScreeningLbpPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/micro-exercise"
+        element={
+          <ProtectedRoute>
+            <MicroExercisePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/leaderboard"
+        element={
+          <ProtectedRoute>
+            <LeaderboardPage />
           </ProtectedRoute>
         }
       />

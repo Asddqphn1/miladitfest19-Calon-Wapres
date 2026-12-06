@@ -75,6 +75,32 @@ export function TopNavbar() {
           >
             Skrining LBP
           </NavLink>
+          <NavLink
+            to="/micro-exercise"
+            className={({ isActive }) =>
+              cn(
+                'rounded-xl px-2 py-1.5 text-xs font-medium transition-colors sm:px-2.5 sm:text-sm',
+                isActive
+                  ? 'bg-teal-50 text-teal-700'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+              )
+            }
+          >
+            Micro-Exercise
+          </NavLink>
+          <NavLink
+            to="/leaderboard"
+            className={({ isActive }) =>
+              cn(
+                'rounded-xl px-2 py-1.5 text-xs font-medium transition-colors sm:px-2.5 sm:text-sm',
+                isActive
+                  ? 'bg-teal-50 text-teal-700'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+              )
+            }
+          >
+            Leaderboard
+          </NavLink>
         </nav>
 
         <div className="flex items-center gap-2 sm:gap-3">

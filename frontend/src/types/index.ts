@@ -156,3 +156,98 @@ export interface CoachResponse {
   recommended_exercise: string;
   source: CoachSource;
 }
+
+/** Fitur 6 — Katalog Micro-Exercise & GPAQ/IPAQ MET Tracker (POST /api/exercise-logs). */
+export type ExerciseId =
+  | 'desk-mobility'
+  | 'lower-back-relief'
+  | 'energizer-cardio'
+  | 'core-spine-stability';
+
+export interface ExerciseLogRequest {
+  /** Slug latihan dari katalog 4 micro-exercise (kunci EXERCISE_CATALOG di backend). */
+  exercise_id: ExerciseId;
+  /** Durasi latihan dalam menit, 1-60 (katalog standar 5-15). */
+  duration_min: number;
+}
+
+/** Progres target aktivitas mingguan untuk progress bar dashboard (backend WeeklyProgress). */
+export interface WeeklyProgress {
+  /** Total MET-menit 7 hari terakhir (termasuk log ini). */
+  weekly_met: number;
+  /** Target mingguan dari profiles.weekly_met_target (default WHO 600). */
+  weekly_met_target: number;
+  meets_target: boolean;
+  /** Progres 0-100 (dibatasi 100) untuk progress bar. */
+  progress_pct: number;
+}
+
+/** Baris exercise_logs + progres mingguan + status streak (backend ExerciseLogResponse). */
+export interface ExerciseLogResponse {
+  id: string;
+  user_id: string;
+  exercise_id: string;
+  exercise_name: string;
+  duration_min: number;
+  met_value: number;
+  /** MET x durasi; dihitung otomatis PostgreSQL (kolom GENERATED). */
+  met_minutes: number;
+  created_at: string;
+  weekly: WeeklyProgress;
+  streak: StreakInfo;
+}
+
+/** Fitur 7 — Peer-Support & Streak Leaderboard (tabel groups & group_members, docs/schema.md). */
+export interface GroupCreateRequest {
+  /** Nama grup, 2-80 karakter (CHECK char_length(name) >= 2). */
+  name: string;
+}
+
+export interface GroupSummary {
+  id: string;
+  name: string;
+  /** Kode undangan unik 6 karakter A-Z0-9 (mis. ERG94X). */
+  invite_code: string;
+  created_at: string;
+}
+
+/** Respons 201 POST /api/groups — pembuat otomatis menjadi anggota pertama. */
+export interface GroupCreatedResponse extends GroupSummary {
+  member_count: number;
+}
+
+export interface JoinGroupRequest {
+  /** Kode undangan 6 karakter; dinormalisasi ke huruf kapital sebelum dikirim. */
+  invite_code: string;
+}
+
+/** Respons 200 POST /api/groups/join. */
+export interface JoinGroupResponse {
+  group_id: string;
+  group_name: string;
+  invite_code: string;
+  member_count: number;
+  /** True jika keanggotaan lama dipindah (aturan 1 user = 1 grup aktif). */
+  switched: boolean;
+}
+
+/** Satu baris papan peringkat (view weekly_leaderboard_view + peringkat). */
+export interface LeaderboardEntry {
+  rank: number;
+  user_id: string;
+  full_name: string;
+  daily_streak: number;
+  /** Total MET-menit 7 hari terakhir (exercise_logs). */
+  weekly_met: number;
+  /** Total menit peregangan 7 hari terakhir (focus_sessions). */
+  weekly_stretch_min: number;
+}
+
+/** Respons 200 GET /api/groups/{code}/leaderboard. */
+export interface LeaderboardResponse {
+  group: GroupSummary;
+  total_members: number;
+  generated_at: string;
+  /** Urut weekly_met DESC, lalu weekly_stretch_min DESC, lalu daily_streak DESC. */
+  entries: LeaderboardEntry[];
+}

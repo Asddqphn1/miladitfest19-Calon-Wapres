@@ -2,14 +2,23 @@ import { getSavedAccessToken, supabase } from '@/lib/supabase';
 import type {
   CoachRequest,
   CoachResponse,
+  ExerciseLogRequest,
+  ExerciseLogResponse,
   FocusSessionRequest,
   FocusSessionResponse,
+  GroupCreateRequest,
+  GroupCreatedResponse,
   HealthCheckResponse,
   HealthCheckResult,
+  JoinGroupRequest,
+  JoinGroupResponse,
   LbpAssessment,
   LbpAssessmentRequest,
+  LeaderboardResponse,
 } from '@/types';
 import { sanitizeCoachRequest } from '@/utils/coachFallback';
+import { groupCreateSchema, isValidInviteCode, normalizeInviteCode } from '@/utils/groupValidation';
+import { exerciseLogSchema } from '@/utils/microExercise';
 
 export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(
   /\/+$/,
@@ -269,4 +278,112 @@ export async function fetchAiCoachAdvice(input: CoachRequest): Promise<CoachResp
     recommended_exercise: response.recommended_exercise,
     source: response.source === 'ai' ? 'ai' : 'fallback',
   };
+}
+
+/**
+ * Fitur 6 — POST /api/exercise-logs.
+ * Backend mengambil nama & MET dari katalog, PostgreSQL menghitung met_minutes
+ * (kolom GENERATED), lalu respons memuat progres MET 7 hari terakhir + streak.
+ */
+export async function createExerciseLog(input: ExerciseLogRequest): Promise<ExerciseLogResponse> {
+  const parsed = exerciseLogSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new ApiClientError(
+      'Data latihan tidak valid. Pilih latihan dari katalog dengan durasi 1-60 menit.',
+      null,
+      parsed.error.flatten(),
+    );
+  }
+
+  const response = await apiClient<ExerciseLogResponse>('/api/exercise-logs', {
+    method: 'POST',
+    body: JSON.stringify(parsed.data),
+    timeoutMs: 15000,
+  });
+
+  if (
+    !response ||
+    typeof response.met_minutes !== 'number' ||
+    !response.weekly ||
+    typeof response.weekly.weekly_met !== 'number'
+  ) {
+    throw new ApiClientError(
+      'Respons server tidak memuat met_minutes & progres MET mingguan.',
+      null,
+      response,
+    );
+  }
+
+  return response;
+}
+
+/**
+ * Fitur 7 — POST /api/groups.
+ * Membuat grup Peer-Support dengan kode undangan 6 karakter unik; pembuat otomatis
+ * menjadi anggota pertama (member_count = 1).
+ */
+export async function createGroup(input: GroupCreateRequest): Promise<GroupCreatedResponse> {
+  const parsed = groupCreateSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new ApiClientError(
+      'Nama grup tidak valid (minimal 2 karakter, maksimal 80 karakter).',
+      null,
+      parsed.error.flatten(),
+    );
+  }
+
+  return apiClient<GroupCreatedResponse>('/api/groups', {
+    method: 'POST',
+    body: JSON.stringify(parsed.data),
+    timeoutMs: 15000,
+  });
+}
+
+/**
+ * Fitur 7 — POST /api/groups/join.
+ * Gabung grup via kode undangan; backend mengembalikan 404 bila kode tidak ditemukan
+ * dan 400 bila pengguna sudah tergabung di grup tersebut (ditangani sebagai toast UI).
+ */
+export async function joinGroup(input: JoinGroupRequest): Promise<JoinGroupResponse> {
+  const invite_code = normalizeInviteCode(input.invite_code);
+  if (!isValidInviteCode(invite_code)) {
+    throw new ApiClientError(
+      'Kode grup harus 6 karakter kombinasi huruf kapital dan angka.',
+      null,
+      null,
+    );
+  }
+
+  return apiClient<JoinGroupResponse>('/api/groups/join', {
+    method: 'POST',
+    body: JSON.stringify({ invite_code }),
+    timeoutMs: 15000,
+  });
+}
+
+/**
+ * Fitur 7 — GET /api/groups/{code}/leaderboard.
+ * Papan peringkat mingguan (7 hari terakhir) anggota grup, urut weekly_met DESC,
+ * lalu weekly_stretch_min DESC, lalu daily_streak DESC (weekly_leaderboard_view).
+ */
+export async function fetchGroupLeaderboard(code: string): Promise<LeaderboardResponse> {
+  const invite_code = normalizeInviteCode(code);
+  if (!isValidInviteCode(invite_code)) {
+    throw new ApiClientError(
+      'Kode grup harus 6 karakter kombinasi huruf kapital dan angka.',
+      null,
+      null,
+    );
+  }
+
+  const response = await apiClient<LeaderboardResponse>(
+    `/api/groups/${encodeURIComponent(invite_code)}/leaderboard`,
+    { method: 'GET', timeoutMs: 15000 },
+  );
+
+  if (!response || !response.group || !Array.isArray(response.entries)) {
+    throw new ApiClientError('Respons papan peringkat tidak lengkap.', null, response);
+  }
+
+  return response;
 }
