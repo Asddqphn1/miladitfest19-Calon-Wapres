@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAppStore } from '@/stores/useAppStore';
 import type { LbpAssessment } from '@/types';
-import { RISK_BADGE_VARIANT, WHO_WEEKLY_MET_TARGET } from '@/utils/lbpValidation';
+import { RISK_BADGE_VARIANT, WHO_WEEKLY_MET_TARGET, isLbpRedFlag } from '@/utils/lbpValidation';
 
 export function LbpProfileSummary({ assessment }: { assessment: LbpAssessment | null }) {
   const user = useAppStore((state) => state.user);
@@ -32,8 +32,8 @@ export function LbpProfileSummary({ assessment }: { assessment: LbpAssessment | 
             <dt className="text-slate-500">Risiko LBP</dt>
             <dd>
               {assessment ? (
-                <Badge variant={RISK_BADGE_VARIANT[assessment.risk_level]}>
-                  {assessment.risk_level}
+                <Badge variant={RISK_BADGE_VARIANT[isLbpRedFlag(assessment) ? 'Tinggi' : assessment.risk_level]}>
+                  {isLbpRedFlag(assessment) ? 'Tinggi • Red-Flag' : assessment.risk_level}
                 </Badge>
               ) : (
                 <span className="text-sm text-slate-500">Belum diskrining</span>

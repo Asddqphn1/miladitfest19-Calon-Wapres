@@ -11,6 +11,8 @@ import { ApiClientError, createLbpAssessment } from '@/lib/api';
 import { useAppStore } from '@/stores/useAppStore';
 import { useLbpStore } from '@/stores/useLbpStore';
 import {
+  buildLocalLbpAssessmentFallback,
+  isLbpRedFlag,
   resolveOwnAssessment,
   toLbpAssessmentRequest,
   type LbpScreeningFormValues,
@@ -18,6 +20,7 @@ import {
 
 export function ScreeningLbpPage() {
   const user = useAppStore((state) => state.user);
+  const authProvider = useAppStore((state) => state.authProvider);
   const goodPosturePct = useAppStore((state) => state.good_posture_pct);
   const slouchCount = useAppStore((state) => state.slouch_count);
   const lastFocusSession = useAppStore((state) => state.lastFocusSession);
@@ -35,14 +38,24 @@ export function ScreeningLbpPage() {
     slouch_count: lastFocusSession?.slouch_count ?? slouchCount,
     pain_scale: assessment?.pain_scale ?? 0,
     weekly_met: assessment?.ipaq_met ?? 0,
+    has_red_flag_symptoms: Boolean(assessment?.has_red_flag_symptoms || assessment?.is_red_flag),
   };
 
   const handleSubmit = async (values: LbpScreeningFormValues) => {
     setSubmitError(null);
+    const requestPayload = toLbpAssessmentRequest(values);
     try {
-      const result = await createLbpAssessment(toLbpAssessmentRequest(values));
+      const result = await createLbpAssessment(requestPayload);
       saveAssessment(result);
-      toast.success(`Skrining tersimpan. Risiko LBP Anda: ${result.risk_level}.`);
+
+      const redFlagActive = isLbpRedFlag(result);
+      if (redFlagActive) {
+        toast.warning(
+          'Red-Flag Safety Gate Aktif: latihan fisik dikunci. Segera periksakan diri ke dokter atau fisioterapis.',
+        );
+      } else {
+        toast.success(`Skrining tersimpan. Risiko LBP Anda: ${result.risk_level}.`);
+      }
 
       void requestCoachAdvice({
         sitting_hours: result.sitting_hours,
@@ -50,8 +63,40 @@ export function ScreeningLbpPage() {
         slouch_count: lastFocusSession?.slouch_count ?? slouchCount,
         pain_scale: result.pain_scale,
         weekly_met: result.ipaq_met,
+        has_red_flag_symptoms: Boolean(
+          result.has_red_flag_symptoms || values.hasRedFlagSymptoms || redFlagActive,
+        ),
       });
     } catch (error) {
+      if (authProvider === 'demo-local') {
+        const localResult = buildLocalLbpAssessmentFallback(
+          requestPayload,
+          user?.id ?? 'demo-local',
+        );
+        saveAssessment(localResult);
+
+        const redFlagActive = isLbpRedFlag(localResult);
+        if (redFlagActive) {
+          toast.warning(
+            'Red-Flag Safety Gate Aktif (Mode Demo Lokal): latihan fisik dikunci demi keselamatan Anda.',
+          );
+        } else {
+          toast.success(
+            `Skrining tersimpan di Mode Demo Lokal. Risiko LBP Anda: ${localResult.risk_level}.`,
+          );
+        }
+
+        void requestCoachAdvice({
+          sitting_hours: localResult.sitting_hours,
+          good_posture_pct: lastFocusSession?.good_posture_pct ?? goodPosturePct,
+          slouch_count: lastFocusSession?.slouch_count ?? slouchCount,
+          pain_scale: localResult.pain_scale,
+          weekly_met: localResult.ipaq_met,
+          has_red_flag_symptoms: Boolean(localResult.has_red_flag_symptoms || redFlagActive),
+        });
+        return;
+      }
+
       const message =
         error instanceof ApiClientError
           ? error.message

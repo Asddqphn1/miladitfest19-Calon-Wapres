@@ -55,6 +55,8 @@ export interface LbpAssessmentRequest {
   ipaq_met: number;
   /** Skala nyeri punggung bawah, 0-10 */
   pain_scale: number;
+  /** Opsional: tanda bahaya saraf (nyeri menjalar ke kaki, kesemutan, mati rasa) */
+  has_red_flag_symptoms?: boolean;
 }
 
 export interface LbpAssessment extends LbpAssessmentRequest {
@@ -62,6 +64,8 @@ export interface LbpAssessment extends LbpAssessmentRequest {
   user_id: string;
   risk_level: LbpRiskLevel;
   created_at: string;
+  /** True jika pain_scale >= 7 atau has_red_flag_symptoms True (Red-Flag Safety Gate). */
+  is_red_flag?: boolean;
   /** Opsional: exercise_id rekomendasi dari backend; FE punya fallback berdasarkan risk_level. */
   recommended_exercises?: string[];
 }
@@ -135,7 +139,7 @@ export interface FocusSessionResponse {
 }
 
 /** Fitur 5 — AI Ergonomic Coach (POST /api/ai-coach). */
-export type CoachSource = 'ai' | 'fallback';
+export type CoachSource = 'ai' | 'fallback' | 'red_flag_gate';
 
 export interface CoachRequest {
   /** Durasi duduk harian (jam), 0-24, maks 1 desimal */
@@ -148,6 +152,8 @@ export interface CoachRequest {
   pain_scale?: number;
   /** Aktivitas fisik mingguan (MET-menit/minggu) */
   weekly_met?: number;
+  /** Tanda bahaya saraf: nyeri menjalar ke kaki, kesemutan, atau mati rasa */
+  has_red_flag_symptoms?: boolean;
 }
 
 export interface CoachResponse {

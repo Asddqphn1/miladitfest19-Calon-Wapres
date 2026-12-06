@@ -144,6 +144,9 @@ export function ActiveBreakModal() {
           slouch_count: saved.slouch_count,
           pain_scale: latestAssessment?.pain_scale ?? 0,
           weekly_met: latestAssessment?.ipaq_met ?? 0,
+          has_red_flag_symptoms: Boolean(
+            latestAssessment?.has_red_flag_symptoms || latestAssessment?.is_red_flag,
+          ),
         });
 
         if (breakCompleted) {
@@ -193,6 +196,9 @@ export function ActiveBreakModal() {
             slouch_count: localFallback.slouch_count,
             pain_scale: latestAssessment?.pain_scale ?? 0,
             weekly_met: latestAssessment?.ipaq_met ?? 0,
+            has_red_flag_symptoms: Boolean(
+              latestAssessment?.has_red_flag_symptoms || latestAssessment?.is_red_flag,
+            ),
           });
 
           toast.success(

@@ -210,6 +210,12 @@ export async function createLbpAssessment(input: LbpAssessmentRequest): Promise<
   const recommended = Array.isArray(row.recommended_exercises)
     ? row.recommended_exercises.filter((item): item is string => typeof item === 'string')
     : [];
+  const painScale = toFiniteNumber(row.pain_scale, input.pain_scale);
+  const hasRedFlagSymptoms =
+    typeof row.has_red_flag_symptoms === 'boolean'
+      ? row.has_red_flag_symptoms
+      : Boolean(input.has_red_flag_symptoms);
+  const isRedFlag = Boolean(row.is_red_flag) || painScale >= 7 || hasRedFlagSymptoms;
 
   return {
     id: typeof row.id === 'string' ? row.id : '',
@@ -217,10 +223,12 @@ export async function createLbpAssessment(input: LbpAssessmentRequest): Promise<
     sitting_hours: toFiniteNumber(row.sitting_hours, input.sitting_hours),
     reba_score: toFiniteNumber(row.reba_score, input.reba_score),
     ipaq_met: toFiniteNumber(row.ipaq_met, input.ipaq_met),
-    pain_scale: toFiniteNumber(row.pain_scale, input.pain_scale),
-    risk_level: riskLevel,
+    pain_scale: painScale,
+    has_red_flag_symptoms: hasRedFlagSymptoms,
+    is_red_flag: isRedFlag,
+    risk_level: isRedFlag ? 'Tinggi' : riskLevel,
     created_at: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
-    recommended_exercises: recommended.length > 0 ? recommended : undefined,
+    recommended_exercises: isRedFlag ? [] : recommended.length > 0 ? recommended : undefined,
   };
 }
 
@@ -274,11 +282,18 @@ export async function fetchAiCoachAdvice(input: CoachRequest): Promise<CoachResp
     throw new ApiClientError('Respons AI Coach tidak lengkap.', null, response);
   }
 
+  const source: CoachResponse['source'] =
+    response.source === 'red_flag_gate'
+      ? 'red_flag_gate'
+      : response.source === 'ai'
+        ? 'ai'
+        : 'fallback';
+
   return {
     evaluation: response.evaluation,
     desk_fix: response.desk_fix,
     recommended_exercise: response.recommended_exercise,
-    source: response.source === 'ai' ? 'ai' : 'fallback',
+    source,
   };
 }
 

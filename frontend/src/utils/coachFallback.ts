@@ -5,6 +5,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export const RED_FLAG_LOCKED_EXERCISE = 'Terkunci — Segera Periksa ke Dokter / Fisioterapis';
+
 /**
  * Menjaga presisi angka sesuai Pydantic Decimal constraint di backend/app/schemas/coach.py:
  * - sitting_hours: 0-24 (maks 1 desimal)
@@ -12,6 +14,7 @@ function clamp(value: number, min: number, max: number): number {
  * - slouch_count: integer >= 0
  * - pain_scale: integer 0-10
  * - weekly_met: >= 0 (maks 2 desimal)
+ * - has_red_flag_symptoms: boolean
  */
 export function sanitizeCoachRequest(input: CoachRequest): Required<CoachRequest> {
   return {
@@ -20,6 +23,35 @@ export function sanitizeCoachRequest(input: CoachRequest): Required<CoachRequest
     slouch_count: Math.min(100_000, Math.max(0, Math.round(input.slouch_count ?? 0))),
     pain_scale: Math.round(clamp(input.pain_scale ?? 0, 0, 10)),
     weekly_met: Number(Math.max(0, Number.isFinite(input.weekly_met) ? (input.weekly_met ?? 0) : 0).toFixed(2)),
+    has_red_flag_symptoms: Boolean(input.has_red_flag_symptoms),
+  };
+}
+
+export function isCoachRedFlag(input?: Partial<CoachRequest> | null): boolean {
+  if (!input) return false;
+  return (input.pain_scale ?? 0) >= 7 || Boolean(input.has_red_flag_symptoms);
+}
+
+/**
+ * Respons deterministik keselamatan medis (Red-Flag Safety Gate) di sisi client.
+ */
+export function buildRedFlagCoachResponse(input: CoachRequest): CoachResponse {
+  const clean = sanitizeCoachRequest(input);
+  const reasons: string[] = [];
+  if (clean.pain_scale >= 7) {
+    reasons.push(`nyeri punggung bawah berat (${clean.pain_scale}/10)`);
+  }
+  if (clean.has_red_flag_symptoms) {
+    reasons.push('gejala saraf (nyeri menjalar ke kaki, kesemutan, atau mati rasa)');
+  }
+  const reasonText = reasons.length > 0 ? reasons.join(' dan ') : 'indikasi tanda bahaya medis';
+
+  return {
+    evaluation: `Red-Flag Safety Gate Aktif: terdeteksi ${reasonText}. Hentikan peregangan atau latihan fisik mandiri sekarang juga, istirahatkan punggung, dan segera konsultasikan kondisi Anda ke dokter atau fisioterapis.`,
+    desk_fix:
+      'Hentikan duduk statis terlalu lama atau posisi membungkuk. Beristirahatlah dalam posisi nyaman yang menjaga tulang belakang tetap netral dengan sanggahan ringan sambil menunggu pemeriksaan dokter atau fisioterapis.',
+    recommended_exercise: RED_FLAG_LOCKED_EXERCISE,
+    source: 'red_flag_gate',
   };
 }
 
@@ -29,6 +61,9 @@ export function sanitizeCoachRequest(input: CoachRequest): Required<CoachRequest
  */
 export function buildLocalCoachFallback(input: CoachRequest): CoachResponse {
   const clean = sanitizeCoachRequest(input);
+  if (isCoachRedFlag(clean)) {
+    return buildRedFlagCoachResponse(clean);
+  }
   const { sitting_hours: sitting, good_posture_pct: posture, slouch_count: slouch, pain_scale: pain, weekly_met: met } =
     clean;
 

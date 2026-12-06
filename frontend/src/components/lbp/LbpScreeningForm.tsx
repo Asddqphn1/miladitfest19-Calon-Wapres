@@ -7,6 +7,7 @@ import {
   Gauge,
   Loader2,
   PersonStanding,
+  ShieldAlert,
   Stethoscope,
 } from 'lucide-react';
 import { Controller, useForm } from 'react-hook-form';
@@ -56,6 +57,7 @@ export function LbpScreeningForm({ onSubmit, submitError }: LbpScreeningFormProp
       lower_back_support: undefined,
       ipaq_met: undefined,
       pain_scale: 0,
+      hasRedFlagSymptoms: false,
     },
   });
 
@@ -69,7 +71,9 @@ export function LbpScreeningForm({ onSubmit, submitError }: LbpScreeningFormProp
     ? rebaValues.reduce<number>((total, value) => total + (value ?? 0), 0)
     : null;
   const painScale = watch('pain_scale');
+  const hasRedFlagSymptoms = watch('hasRedFlagSymptoms');
   const ipaqMet = watch('ipaq_met');
+  const isRedFlagTriggered = (Number.isFinite(painScale) && painScale >= 7) || hasRedFlagSymptoms;
 
   return (
     <Card>
@@ -255,10 +259,18 @@ export function LbpScreeningForm({ onSubmit, submitError }: LbpScreeningFormProp
                 max={10}
                 step={1}
                 aria-label="Skala nyeri punggung bawah 0 sampai 10"
-                className="h-2 w-full cursor-pointer accent-teal-600"
+                className={cn(
+                  'h-2 w-full cursor-pointer',
+                  painScale >= 7 ? 'accent-rose-600' : 'accent-teal-600',
+                )}
                 {...register('pain_scale', { valueAsNumber: true })}
               />
-              <span className="w-10 shrink-0 text-right text-2xl font-bold tabular-nums text-slate-900">
+              <span
+                className={cn(
+                  'w-10 shrink-0 text-right text-2xl font-bold tabular-nums',
+                  painScale >= 7 ? 'text-rose-600' : 'text-slate-900',
+                )}
+              >
                 {Number.isFinite(painScale) ? painScale : 0}
               </span>
             </div>
@@ -267,6 +279,40 @@ export function LbpScreeningForm({ onSubmit, submitError }: LbpScreeningFormProp
               <span>10 - Sangat nyeri</span>
             </div>
             <FieldError message={errors.pain_scale?.message} />
+
+            <label
+              htmlFor="hasRedFlagSymptoms"
+              className={cn(
+                'mt-2 flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors',
+                hasRedFlagSymptoms
+                  ? 'border-rose-300 bg-rose-50/80 text-rose-900'
+                  : 'border-slate-200 bg-slate-50/60 text-slate-700 hover:border-rose-200 hover:bg-rose-50/40',
+              )}
+            >
+              <input
+                id="hasRedFlagSymptoms"
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-rose-600"
+                {...register('hasRedFlagSymptoms')}
+              />
+              <span className="text-xs leading-relaxed sm:text-sm">
+                Saya merasakan nyeri menjalar ke kaki, kesemutan, atau mati rasa (tanda bahaya
+                saraf)
+              </span>
+            </label>
+
+            {isRedFlagTriggered ? (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-800"
+              >
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                <span>
+                  Indikasi <strong>Red-Flag Safety Gate</strong> terdeteksi. Saat disimpan,
+                  rekomendasi latihan mandiri akan otomatis dikunci demi keselamatan Anda.
+                </span>
+              </div>
+            ) : null}
           </section>
 
           {submitError ? (

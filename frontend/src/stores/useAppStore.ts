@@ -27,7 +27,7 @@ import {
   type LoginFormValues,
   type RegisterFormValues,
 } from '@/utils/authValidation';
-import { buildLocalCoachFallback, sanitizeCoachRequest } from '@/utils/coachFallback';
+import { buildLocalCoachFallback, isCoachRedFlag, sanitizeCoachRequest } from '@/utils/coachFallback';
 import {
   FOCUS_DURATION_MS,
   getFocusDurationMs,
@@ -786,11 +786,15 @@ export const useAppStore = create<AppState>((set) => ({
 
   requestCoachAdvice: async (input) => {
     const cleanInput = sanitizeCoachRequest(input);
-    set({
+    set((state) => ({
       isCoachLoading: true,
       coachError: null,
       lastCoachRequest: cleanInput,
-    });
+      coachAdvice:
+        state.coachAdvice?.source === 'red_flag_gate' && !isCoachRedFlag(cleanInput)
+          ? null
+          : state.coachAdvice,
+    }));
 
     try {
       const advice = await fetchAiCoachAdvice(cleanInput);

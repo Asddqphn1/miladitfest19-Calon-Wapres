@@ -94,17 +94,28 @@ export const lbpScreeningSchema = z.object({
     .int('Skala nyeri harus bilangan bulat.')
     .min(0, 'Skala nyeri minimal 0.')
     .max(10, 'Skala nyeri maksimal 10.'),
+  hasRedFlagSymptoms: z.boolean(),
 });
 
 export type LbpScreeningFormValues = z.infer<typeof lbpScreeningSchema>;
 
+/** Aturan Red-Flag Safety Gate: pain_scale >= 7 atau gejala saraf terdeteksi. */
+export function isLbpRedFlag(input: {
+  pain_scale: number;
+  has_red_flag_symptoms?: boolean;
+  is_red_flag?: boolean;
+}): boolean {
+  return Boolean(input.is_red_flag) || input.pain_scale >= 7 || Boolean(input.has_red_flag_symptoms);
+}
+
 /** Skor REBA sederhana = jumlah jawaban 3 pertanyaan (rentang 3-15, sesuai CHECK reba_score). */
 export function toLbpAssessmentRequest(values: LbpScreeningFormValues): LbpAssessmentRequest {
   return {
-    sitting_hours: values.sitting_hours,
+    sitting_hours: Number(values.sitting_hours.toFixed(1)),
     reba_score: values.neck_posture + values.trunk_posture + values.lower_back_support,
-    ipaq_met: values.ipaq_met,
+    ipaq_met: Number(values.ipaq_met.toFixed(2)),
     pain_scale: values.pain_scale,
+    has_red_flag_symptoms: Boolean(values.hasRedFlagSymptoms),
   };
 }
 
@@ -141,17 +152,58 @@ const RECOMMENDATION_BY_RISK: Record<LbpRiskLevel, string[]> = {
   Tinggi: ['lower-back-relief', 'core-spine-stability'],
 };
 
-/** Pakai rekomendasi dari backend bila ada; jika tidak, susun 2 latihan dari tingkat risiko. */
+/** Pakai rekomendasi dari backend bila ada; jika Red-Flag aktif, selalu kosong ([]) demi keselamatan. */
 export function resolveRecommendedExercises(
   risk: LbpRiskLevel,
   fromApi?: string[],
+  redFlag = false,
 ): ExerciseShortcut[] {
+  if (redFlag) return [];
   const ids = fromApi && fromApi.length > 0 ? fromApi : RECOMMENDATION_BY_RISK[risk];
   const matched = EXERCISE_CATALOG.filter((exercise) => ids.includes(exercise.id));
   const fallback = EXERCISE_CATALOG.filter((exercise) =>
     RECOMMENDATION_BY_RISK[risk].includes(exercise.id),
   );
   return (matched.length > 0 ? matched : fallback).slice(0, 2);
+}
+
+/** Cadangan kalkulasi lokal khusus Mode Demo Lokal bila server FastAPI tidak aktif. */
+export function buildLocalLbpAssessmentFallback(
+  input: LbpAssessmentRequest,
+  userId: string,
+): LbpAssessment {
+  const sittingPts =
+    input.sitting_hours >= 8 ? 30 : input.sitting_hours >= 6 ? 20 : input.sitting_hours >= 4 ? 10 : 0;
+  const rebaPts =
+    input.reba_score >= 11 ? 35 : input.reba_score >= 8 ? 25 : input.reba_score >= 4 ? 15 : 0;
+  const painPts =
+    input.pain_scale >= 7 ? 25 : input.pain_scale >= 4 ? 15 : input.pain_scale >= 1 ? 5 : 0;
+  const activityPts =
+    input.ipaq_met < 300 ? 10 : input.ipaq_met < WHO_WEEKLY_MET_TARGET ? 5 : 0;
+  const total = sittingPts + rebaPts + painPts + activityPts;
+
+  const isRedFlag = isLbpRedFlag(input);
+  const risk_level: LbpRiskLevel = isRedFlag
+    ? 'Tinggi'
+    : total >= 60
+      ? 'Tinggi'
+      : total >= 30
+        ? 'Sedang'
+        : 'Rendah';
+
+  return {
+    id: `demo-lbp-${Date.now()}`,
+    user_id: userId,
+    sitting_hours: input.sitting_hours,
+    reba_score: input.reba_score,
+    ipaq_met: input.ipaq_met,
+    pain_scale: input.pain_scale,
+    has_red_flag_symptoms: Boolean(input.has_red_flag_symptoms),
+    is_red_flag: isRedFlag,
+    risk_level,
+    recommended_exercises: isRedFlag ? [] : RECOMMENDATION_BY_RISK[risk_level],
+    created_at: new Date().toISOString(),
+  };
 }
 
 export const RISK_BADGE_VARIANT: Record<LbpRiskLevel, 'success' | 'warning' | 'danger'> = {

@@ -59,6 +59,7 @@ export function WorkspacePage() {
     slouch_count: lastFocusSession?.slouch_count ?? slouchCount,
     pain_scale: assessment?.pain_scale ?? 0,
     weekly_met: assessment?.ipaq_met ?? 0,
+    has_red_flag_symptoms: Boolean(assessment?.has_red_flag_symptoms || assessment?.is_red_flag),
   };
 
   const handleCopyToken = async () => {
