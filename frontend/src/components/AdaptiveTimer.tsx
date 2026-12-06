@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Clock, Pause, Play, RotateCcw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import breakReminderSvgUrl from '@/assets/break-reminder-interactive-fix.svg?url';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -55,7 +56,24 @@ export function AdaptiveTimer() {
         triggerActiveBreak();
         playBreakBellChime(useAppStore.getState().isAudioMuted);
         notifyFocusBreakReady();
-        toast.info('Waktunya Active Break! Mari lakukan peregangan sejenak.');
+        toast.custom(
+          () => (
+            <div className="flex w-full max-w-sm items-center gap-3 rounded-2xl border border-line bg-canvas p-3 shadow-lg">
+              <img
+                src={breakReminderSvgUrl}
+                alt="Waktunya Breaktime"
+                className="h-14 w-16 shrink-0 rounded-xl border border-line bg-mint-tint object-contain p-1"
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-ink">Waktunya Breaktime!</p>
+                <p className="mt-0.5 text-xs leading-snug text-ink-secondary">
+                  Jauhkan mata dari layar &amp; mulai peregangan singkat Anda.
+                </p>
+              </div>
+            </div>
+          ),
+          { duration: 6000 },
+        );
       }
     };
 

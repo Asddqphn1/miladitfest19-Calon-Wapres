@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Clock,
   Flame,
@@ -9,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { BreakAlertHero } from '@/components/BreakAlertHero';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ApiClientError, createFocusSession } from '@/lib/api';
@@ -43,6 +45,7 @@ export function ActiveBreakModal() {
   const isOpen = timerState.status === 'BREAK_ACTIVE';
   const stepDurationMs = getBreakStepDurationMs(demoMode);
 
+  const [viewStage, setViewStage] = useState<'alert' | 'stretching'>('alert');
   const [stepIndex, setStepIndex] = useState(0);
   const [stepRemainingMs, setStepRemainingMs] = useState(stepDurationMs);
   const [allStepsCompleted, setAllStepsCompleted] = useState(false);
@@ -51,9 +54,10 @@ export function ActiveBreakModal() {
 
   const stepStartMsRef = useRef<number>(Date.now());
 
-  // Reset stepper ke gerakan pertama setiap kali Active Break terbuka
+  // Reset ke layar Breaktime Alert setiap kali Active Break terbuka
   useEffect(() => {
     if (!isOpen) return;
+    setViewStage('alert');
     setStepIndex(0);
     setAllStepsCompleted(false);
     setSubmitError(null);
@@ -61,9 +65,9 @@ export function ActiveBreakModal() {
     setStepRemainingMs(getBreakStepDurationMs(useAppStore.getState().demoMode));
   }, [isOpen]);
 
-  // Timer mundur berbasis Date.now() untuk tiap gerakan peregangan berurutan
+  // Timer mundur berbasis Date.now() baru berjalan setelah pengguna masuk tahap peregangan
   useEffect(() => {
-    if (!isOpen || allStepsCompleted) return;
+    if (!isOpen || viewStage !== 'stretching' || allStepsCompleted) return;
 
     const currentStepDuration = getBreakStepDurationMs(demoMode);
     stepStartMsRef.current = Date.now();
@@ -97,7 +101,7 @@ export function ActiveBreakModal() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [allStepsCompleted, demoMode, isOpen, stepIndex]);
+  }, [allStepsCompleted, demoMode, isOpen, stepIndex, viewStage]);
 
   const submitSessionToApi = useCallback(
     async (breakCompleted: boolean) => {
@@ -237,36 +241,80 @@ export function ActiveBreakModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="active-break-title"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-teal-950/90 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#162A25]/85 p-4 backdrop-blur-md"
     >
-      <div className="my-auto w-full max-w-3xl rounded-2xl border border-teal-200/40 bg-white p-6 shadow-xl sm:p-8">
-        {/* Header Modal */}
-        <div className="flex flex-col gap-3 border-b border-slate-100 pb-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge>
-                <Sparkles className="h-3.5 w-3.5" />
-                Active Break • Peregangan Terpandu
-              </Badge>
-              {demoMode && (
-                <Badge variant="warning">
-                  Demo Mode (5 dtk/gerakan)
-                </Badge>
-              )}
-            </div>
-            <h2 id="active-break-title" className="mt-2 text-2xl font-semibold text-slate-900">
-              Waktunya Mengistirahatkan Tulang Belakang
-            </h2>
-          </div>
+      <div
+        className={cn(
+          'my-auto w-full rounded-2xl border border-line bg-canvas p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-300 sm:p-8',
+          viewStage === 'alert' ? 'max-w-5xl' : 'max-w-3xl',
+        )}
+      >
+        {viewStage === 'alert' ? (
+          <>
+            <BreakAlertHero
+              demoMode={demoMode}
+              dailyStreak={dailyStreak}
+              sessionMinutes={sessionMinutesPreview}
+              goodPosturePct={goodPosturePct}
+              slouchCount={slouchCount}
+              snoozeExhausted={snoozeExhausted}
+              isSubmitting={isSubmitting}
+              onStartStretching={() => {
+                setStepIndex(0);
+                setAllStepsCompleted(false);
+                setViewStage('stretching');
+              }}
+              onSnooze={() => void handleSnooze()}
+              onSkipBreak={() => void submitSessionToApi(false)}
+            />
 
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2">
-            <Flame className="h-4 w-4 text-emerald-600" />
-            <div className="text-xs">
-              <span className="block text-emerald-700">Daily Streak</span>
-              <span className="font-bold tabular-nums text-emerald-950">{dailyStreak} hari</span>
+            {submitError && (
+              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                <div>
+                  <p className="font-semibold">Gagal menyimpan sesi ke server</p>
+                  <p className="mt-0.5">{submitError}</p>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {/* Header Modal Peregangan */}
+            <div className="flex flex-col gap-3 border-b border-line pb-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setViewStage('alert')}
+                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-mint-tint hover:text-ink"
+                  >
+                    <ArrowLeft className="h-3 w-3" />
+                    Ringkasan Alert
+                  </button>
+                  <Badge>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Active Break • Peregangan Terpandu
+                  </Badge>
+                  {demoMode && (
+                    <Badge variant="warning">
+                      Demo Mode (5 dtk/gerakan)
+                    </Badge>
+                  )}
+                </div>
+                <h2 id="active-break-title" className="mt-2 text-2xl font-semibold text-slate-900">
+                  Waktunya Mengistirahatkan Tulang Belakang
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2">
+                <Flame className="h-4 w-4 text-emerald-600" />
+                <div className="text-xs">
+                  <span className="block text-emerald-700">Daily Streak</span>
+                  <span className="font-bold tabular-nums text-emerald-950">{dailyStreak} hari</span>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
         {/* Stepper 3 Gerakan */}
         <div className="mt-5 grid grid-cols-3 gap-2">
@@ -454,6 +502,8 @@ export function ActiveBreakModal() {
             )}
           </Button>
         </div>
+          </>
+        )}
       </div>
     </div>
   );
