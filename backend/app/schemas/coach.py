@@ -55,6 +55,10 @@ class CoachRequest(BaseModel):
         description="Aktivitas fisik mingguan (MET-menit/minggu); target WHO >= 600.",
         examples=[450],
     )
+    has_red_flag_symptoms: bool = Field(
+        default=False,
+        description="Tanda bahaya saraf: nyeri menjalar ke kaki, kesemutan, atau mati rasa.",
+    )
 
 
 class CoachResponse(BaseModel):
@@ -63,6 +67,9 @@ class CoachResponse(BaseModel):
     evaluation: str = Field(description="Evaluasi kondisi/risiko LBP pengguna.")
     desk_fix: str = Field(description="Perbaikan spesifik stasiun kerja/postur duduk.")
     recommended_exercise: str = Field(description="Rekomendasi latihan dari katalog ErgoPulse.")
-    source: Literal["ai", "fallback"] = Field(
-        description="ai = dihasilkan Gemini; fallback = rule-based lokal saat LLM tidak tersedia."
+    source: Literal["ai", "fallback", "red_flag_gate"] = Field(
+        description=(
+            "ai = dihasilkan LLM; fallback = rule-based lokal saat LLM tidak tersedia; "
+            "red_flag_gate = respons keselamatan medis tanpa memanggil LLM."
+        )
     )

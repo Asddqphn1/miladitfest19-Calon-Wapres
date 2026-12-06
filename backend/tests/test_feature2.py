@@ -160,9 +160,46 @@ def test_calc_worst_case_is_high_risk():
     assert result.risk_level == "Tinggi"
     assert result.badge_color == "Merah"
     assert result.risk_score == 100
+    assert result.is_red_flag is True
     assert result.who_comparison.meets_target is False
     assert result.who_comparison.gap_met == -600.0
+    assert result.recommended_exercises == []
+    assert result.recommendations == []
+
+
+def test_calc_high_risk_without_red_flag_keeps_exercises():
+    result = calculate_lbp_risk(sitting_hours=24.0, reba_score=15, ipaq_met=0, pain_scale=6)
+    assert result.risk_level == "Tinggi"
+    assert result.badge_color == "Merah"
+    assert result.is_red_flag is False
     assert result.recommended_exercises == ["lower-back-relief", "core-spine-stability"]
+    assert len(result.recommendations) == 2
+
+
+def test_calc_red_flag_pain_threshold_locks_exercises():
+    result = calculate_lbp_risk(sitting_hours=2.0, reba_score=3, ipaq_met=1500, pain_scale=7)
+    assert result.risk_level == "Tinggi"
+    assert result.badge_color == "Merah"
+    assert result.is_red_flag is True
+    assert result.has_red_flag_symptoms is False
+    assert result.recommended_exercises == []
+    assert result.recommendations == []
+
+
+def test_calc_red_flag_symptoms_locks_exercises_even_low_score():
+    result = calculate_lbp_risk(
+        sitting_hours=2.0,
+        reba_score=3,
+        ipaq_met=1500,
+        pain_scale=0,
+        has_red_flag_symptoms=True,
+    )
+    assert result.risk_level == "Tinggi"
+    assert result.badge_color == "Merah"
+    assert result.is_red_flag is True
+    assert result.has_red_flag_symptoms is True
+    assert result.recommended_exercises == []
+    assert result.recommendations == []
 
 
 def test_calc_medium_risk_and_breakdown():
@@ -249,7 +286,76 @@ def test_post_success_returns_201():
     }
     assert body["recommended_exercises"] == ["lower-back-relief", "desk-mobility"]
     assert len(body["recommendations"]) == 2
+    assert body["is_red_flag"] is False
+    assert body["has_red_flag_symptoms"] is False
     assert body["created_at"].startswith("2026-12-05")
+
+
+def test_post_red_flag_pain_7_forces_high_and_empty_exercises():
+    def executor(query: _FakeQuery):
+        assert set(query.payload) == {
+            "user_id",
+            "sitting_hours",
+            "reba_score",
+            "ipaq_met",
+            "pain_scale",
+            "risk_level",
+        }
+        assert query.payload["risk_level"] == "Tinggi"
+        return _stored_row(query.payload)
+
+    with _authenticated():
+        _install_user_client(executor)
+        res = client.post(
+            "/api/lbp-assessments",
+            json={"sitting_hours": 2.0, "reba_score": 3, "ipaq_met": 1500, "pain_scale": 7},
+            headers=AUTH_HEADERS,
+        )
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["risk_level"] == "Tinggi"
+    assert body["badge_color"] == "Merah"
+    assert body["is_red_flag"] is True
+    assert body["recommended_exercises"] == []
+    assert body["recommendations"] == []
+
+
+def test_post_red_flag_symptoms_forces_high_and_empty_exercises():
+    def executor(query: _FakeQuery):
+        assert set(query.payload) == {
+            "user_id",
+            "sitting_hours",
+            "reba_score",
+            "ipaq_met",
+            "pain_scale",
+            "risk_level",
+        }
+        assert query.payload["risk_level"] == "Tinggi"
+        return _stored_row(query.payload)
+
+    with _authenticated():
+        _install_user_client(executor)
+        res = client.post(
+            "/api/lbp-assessments",
+            json={
+                "sitting_hours": 2.0,
+                "reba_score": 3,
+                "ipaq_met": 1500,
+                "pain_scale": 1,
+                "has_red_flag_symptoms": True,
+            },
+            headers=AUTH_HEADERS,
+        )
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["risk_level"] == "Tinggi"
+    assert body["badge_color"] == "Merah"
+    assert body["is_red_flag"] is True
+    assert body["has_red_flag_symptoms"] is True
+    assert body["recommended_exercises"] == []
+    assert body["recommendations"] == []
 
 
 def test_post_rejects_out_of_range_values():

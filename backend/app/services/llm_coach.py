@@ -20,6 +20,7 @@ logger = logging.getLogger("ergopulse")
 GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_TIMEOUT_MS = 8000
 DEEPSEEK_TIMEOUT_S = 60.0  # relay penjual butuh ~9-30 detik (model reasoning); 30 detik terbukti terlalu mepet
+RED_FLAG_LOCKED_EXERCISE = "Terkunci — Segera Periksa ke Dokter / Fisioterapis"
 
 try:  # SDK opsional: tanpa paket ini endpoint tetap hidup via rule-based fallback.
     from google import genai
@@ -144,8 +145,36 @@ def _parse_ai_response(text: str) -> CoachResponse:
     return result
 
 
+def red_flag_gate_response(payload: CoachRequest) -> CoachResponse:
+    """Respons keselamatan medis deterministik tanpa memanggil LLM (Red-Flag Safety Gate)."""
+    reasons: list[str] = []
+    if payload.pain_scale >= 7:
+        reasons.append(f"nyeri punggung bawah berat ({payload.pain_scale}/10)")
+    if payload.has_red_flag_symptoms:
+        reasons.append("gejala saraf (nyeri menjalar ke kaki, kesemutan, atau mati rasa)")
+    reason_text = " dan ".join(reasons) if reasons else "indikasi tanda bahaya medis"
+
+    return CoachResponse(
+        evaluation=(
+            f"Red-Flag Safety Gate Aktif: terdeteksi {reason_text}. "
+            "Hentikan peregangan atau latihan fisik mandiri sekarang juga, istirahatkan punggung, "
+            "dan segera konsultasikan kondisi Anda ke dokter atau fisioterapis."
+        ),
+        desk_fix=(
+            "Hentikan duduk statis terlalu lama atau posisi membungkuk. Beristirahatlah dalam posisi "
+            "nyaman yang menjaga tulang belakang tetap netral dengan sanggahan ringan sambil menunggu "
+            "evaluasi dokter atau fisioterapis."
+        ),
+        recommended_exercise=RED_FLAG_LOCKED_EXERCISE,
+        source="red_flag_gate",
+    )
+
+
 def rule_based_fallback(payload: CoachRequest) -> CoachResponse:
     """Saran deterministik Bahasa Indonesia dari angka ringkasan (tanpa LLM)."""
+    if payload.pain_scale >= 7 or payload.has_red_flag_symptoms:
+        return red_flag_gate_response(payload)
+
     sitting = float(payload.sitting_hours)
     posture = float(payload.good_posture_pct)
     slouch = payload.slouch_count
@@ -215,7 +244,10 @@ def rule_based_fallback(payload: CoachRequest) -> CoachResponse:
 
 
 def generate_coach_advice(payload: CoachRequest) -> CoachResponse:
-    """Selalu mengembalikan saran: DeepSeek (jika dikonfigurasi) -> Gemini -> fallback."""
+    """Selalu mengembalikan saran: Red-Flag Gate -> DeepSeek -> Gemini -> fallback."""
+    if payload.pain_scale >= 7 or payload.has_red_flag_symptoms:
+        return red_flag_gate_response(payload)
+
     providers = (
         ("DeepSeek", is_deepseek_ready, _call_deepseek),
         ("Gemini", is_gemini_ready, _call_gemini),

@@ -161,9 +161,32 @@ def test_fallback_source_is_fallback():
 
 
 def test_fallback_high_pain_recommends_lower_back_relief():
-    result = llm_coach.rule_based_fallback(_payload(pain_scale=8))
+    result = llm_coach.rule_based_fallback(_payload(pain_scale=5))
     assert "Lower Back Relief" in result.recommended_exercise
-    assert "nyeri punggung bawah level 8/10" in result.evaluation
+    assert "nyeri punggung bawah level 5/10" in result.evaluation
+
+
+def test_generate_red_flag_bypasses_llm_on_pain_7_plus():
+    def _must_not_run(_prompt: str):
+        raise AssertionError("LLM tidak boleh dipanggil saat Red-Flag Gate aktif")
+
+    with _both_keys("dummy-key"), _mock_deepseek_call(_must_not_run), _mock_gemini_call(_must_not_run):
+        result = llm_coach.generate_coach_advice(_payload(pain_scale=7))
+
+    assert result.source == "red_flag_gate"
+    assert result.recommended_exercise == "Terkunci — Segera Periksa ke Dokter / Fisioterapis"
+    assert "dokter" in result.evaluation.lower()
+
+
+def test_generate_red_flag_bypasses_llm_on_symptoms():
+    def _must_not_run(_prompt: str):
+        raise AssertionError("LLM tidak boleh dipanggil saat Red-Flag symptoms aktif")
+
+    with _both_keys("dummy-key"), _mock_deepseek_call(_must_not_run), _mock_gemini_call(_must_not_run):
+        result = llm_coach.generate_coach_advice(_payload(pain_scale=1, has_red_flag_symptoms=True))
+
+    assert result.source == "red_flag_gate"
+    assert result.recommended_exercise == "Terkunci — Segera Periksa ke Dokter / Fisioterapis"
 
 
 def test_fallback_bad_posture_recommends_core_stability():
@@ -394,6 +417,35 @@ def test_post_falls_back_when_gemini_fails():
 
     assert res.status_code == 200, res.text
     assert res.json()["source"] == "fallback"
+
+
+def test_post_red_flag_gate_bypasses_llm_and_locks_exercise():
+    def _must_not_run(_prompt: str):
+        raise AssertionError("LLM tidak boleh dipanggil saat Red-Flag Gate aktif")
+
+    with (
+        _authenticated(),
+        _both_keys("dummy-key"),
+        _mock_deepseek_call(_must_not_run),
+        _mock_gemini_call(_must_not_run),
+    ):
+        res_pain = client.post(
+            "/api/ai-coach",
+            json={**VALID_BODY, "pain_scale": 8},
+            headers=AUTH_HEADERS,
+        )
+        res_symptom = client.post(
+            "/api/ai-coach",
+            json={**VALID_BODY, "pain_scale": 1, "has_red_flag_symptoms": True},
+            headers=AUTH_HEADERS,
+        )
+
+    for res in (res_pain, res_symptom):
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["source"] == "red_flag_gate"
+        assert body["recommended_exercise"] == "Terkunci — Segera Periksa ke Dokter / Fisioterapis"
+        assert set(body) == {"evaluation", "desk_fix", "recommended_exercise", "source"}
 
 
 def test_post_rejects_out_of_range_values():

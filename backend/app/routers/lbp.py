@@ -36,6 +36,8 @@ def _build_response(row: dict[str, Any], result: LbpRiskResult) -> LbpAssessment
         risk_level=result.risk_level,
         badge_color=result.badge_color,
         risk_score=result.risk_score,
+        is_red_flag=result.is_red_flag,
+        has_red_flag_symptoms=result.has_red_flag_symptoms,
         score_breakdown=result.score_breakdown,
         who_comparison=result.who_comparison,
         recommended_exercises=result.recommended_exercises,
@@ -74,6 +76,7 @@ async def create_lbp_assessment(
         reba_score=payload.reba_score,
         ipaq_met=float(payload.ipaq_met),
         pain_scale=payload.pain_scale,
+        has_red_flag_symptoms=payload.has_red_flag_symptoms,
     )
     # Kolom persis mengikuti docs/schema.md §lbp_assessments; id & created_at diisi default DB.
     row = {

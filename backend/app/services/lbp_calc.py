@@ -107,8 +107,9 @@ def calculate_lbp_risk(
     reba_score: int,
     ipaq_met: float,
     pain_scale: int,
+    has_red_flag_symptoms: bool = False,
 ) -> LbpRiskResult:
-    """Hitung skor risiko LBP deterministik dari 4 parameter skrining.
+    """Hitung skor risiko LBP deterministik dari 4 parameter skrining + Red-Flag Gate.
 
     Input sama selalu menghasilkan output sama, sehingga hasil yang tersimpan
     bisa dihitung ulang untuk GET /api/lbp-assessments/latest.
@@ -119,22 +120,31 @@ def calculate_lbp_risk(
     activity = _activity_points(ipaq_met)
     total = sitting + reba + pain + activity
 
-    if total >= 60:
-        risk_level = "Tinggi"
-    elif total >= 30:
-        risk_level = "Sedang"
-    else:
-        risk_level = "Rendah"
+    is_red_flag = (pain_scale >= 7) or bool(has_red_flag_symptoms)
 
-    recommendations = [
-        _EXERCISES[exercise_id] for exercise_id in _RECOMMENDATION_BY_RISK[risk_level]
-    ]
+    if is_red_flag:
+        risk_level = "Tinggi"
+        recommendations: list[ExerciseRecommendation] = []
+    else:
+        if total >= 60:
+            risk_level = "Tinggi"
+        elif total >= 30:
+            risk_level = "Sedang"
+        else:
+            risk_level = "Rendah"
+
+        recommendations = [
+            _EXERCISES[exercise_id] for exercise_id in _RECOMMENDATION_BY_RISK[risk_level]
+        ]
+
     weekly_met = round(float(ipaq_met), 2)
 
     return LbpRiskResult(
         risk_level=risk_level,
         badge_color=_BADGE_BY_RISK[risk_level],
         risk_score=total,
+        is_red_flag=is_red_flag,
+        has_red_flag_symptoms=bool(has_red_flag_symptoms),
         score_breakdown=ScoreBreakdown(sitting=sitting, reba=reba, pain=pain, activity=activity, total=total),
         who_comparison=WhoComparison(
             weekly_met=weekly_met,

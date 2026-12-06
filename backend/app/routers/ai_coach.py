@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from app.core.auth import get_current_user
 from app.schemas.auth import ErrorResponse
 from app.schemas.coach import CoachRequest, CoachResponse
-from app.services.llm_coach import generate_coach_advice
+from app.services.llm_coach import generate_coach_advice, red_flag_gate_response
 
 router = APIRouter(prefix="/api/ai-coach", tags=["AI Coach"])
 
@@ -43,5 +43,8 @@ async def get_coach_advice(
     payload: CoachRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> CoachResponse:
+    if payload.pain_scale >= 7 or payload.has_red_flag_symptoms:
+        return red_flag_gate_response(payload)
+
     # Endpoint ini tidak mengakses database; JWT hanya untuk proteksi endpoint.
     return await run_in_threadpool(generate_coach_advice, payload)

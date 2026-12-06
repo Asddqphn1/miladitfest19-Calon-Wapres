@@ -50,6 +50,10 @@ class LbpAssessmentRequest(BaseModel):
         description="Skala nyeri punggung bawah 0-10.",
         examples=[2],
     )
+    has_red_flag_symptoms: bool = Field(
+        default=False,
+        description="Gejala bahaya saraf: nyeri menjalar ke kaki, kesemutan, atau mati rasa.",
+    )
 
 
 class ScoreBreakdown(BaseModel):
@@ -87,6 +91,14 @@ class LbpRiskResult(BaseModel):
     risk_level: RiskLevel
     badge_color: BadgeColor = Field(description="Hijau (Rendah), Kuning (Sedang), Merah (Tinggi).")
     risk_score: int = Field(description="Skor risiko deterministik 0-100.")
+    is_red_flag: bool = Field(
+        default=False,
+        description="True jika pain_scale >= 7 atau has_red_flag_symptoms True.",
+    )
+    has_red_flag_symptoms: bool = Field(
+        default=False,
+        description="Status gejala bahaya saraf pada skrining.",
+    )
     score_breakdown: ScoreBreakdown
     who_comparison: WhoComparison
     recommended_exercises: list[str] = Field(
