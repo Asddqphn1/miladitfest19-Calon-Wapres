@@ -79,11 +79,52 @@ def _authenticated():
 @contextmanager
 def _gemini_key(value: str):
     original = settings.gemini_api_key
+    # DeepSeek ikut dimatikan agar test isolasi jalur Gemini/fallback tetap deterministik.
+    original_ds = settings.deepseek_api_key
     settings.gemini_api_key = value
+    settings.deepseek_api_key = ""
     try:
         yield
     finally:
         settings.gemini_api_key = original
+        settings.deepseek_api_key = original_ds
+
+
+@contextmanager
+def _deepseek_key(value: str):
+    original = settings.deepseek_api_key
+    original_gemini = settings.gemini_api_key
+    settings.deepseek_api_key = value
+    settings.gemini_api_key = ""
+    try:
+        yield
+    finally:
+        settings.deepseek_api_key = original
+        settings.gemini_api_key = original_gemini
+
+
+@contextmanager
+def _mock_deepseek_call(handler):
+    original = llm_coach._call_deepseek
+    llm_coach._call_deepseek = handler
+    try:
+        yield
+    finally:
+        llm_coach._call_deepseek = original
+
+
+@contextmanager
+def _both_keys(value: str):
+    """Aktifkan DeepSeek dan Gemini sekaligus (untuk test rantai fallback)."""
+    original_ds = settings.deepseek_api_key
+    original_g = settings.gemini_api_key
+    settings.deepseek_api_key = value
+    settings.gemini_api_key = value
+    try:
+        yield
+    finally:
+        settings.deepseek_api_key = original_ds
+        settings.gemini_api_key = original_g
 
 
 @contextmanager
@@ -250,6 +291,52 @@ def test_generate_uses_ai_when_gemini_ok():
         result = llm_coach.generate_coach_advice(_payload())
     assert result.source == "ai"
     assert result.evaluation == "Risiko sedang."
+
+
+def test_is_deepseek_ready_with_key():
+    with _deepseek_key("dummy-key"):
+        assert llm_coach.is_deepseek_ready() is True
+
+
+def test_is_deepseek_ready_without_key():
+    with _deepseek_key(""):
+        assert llm_coach.is_deepseek_ready() is False
+
+
+def test_generate_uses_deepseek_first():
+    ai_text = (
+        '{"evaluation": "Dari DeepSeek.", "desk_fix": "Atur kursi.", '
+        '"recommended_exercise": "Desk Mobility Flow 5 menit."}'
+    )
+
+    def _ok(_prompt: str):
+        return ai_text
+
+    def _must_not_run(_prompt: str):
+        raise AssertionError("Gemini tidak boleh dipanggil saat DeepSeek tersedia")
+
+    with _deepseek_key("dummy-key"), _mock_deepseek_call(_ok), _mock_gemini_call(_must_not_run):
+        result = llm_coach.generate_coach_advice(_payload())
+    assert result.source == "ai"
+    assert result.evaluation == "Dari DeepSeek."
+
+
+def test_generate_falls_back_to_gemini_when_deepseek_fails():
+    ai_text = (
+        '{"evaluation": "Dari Gemini.", "desk_fix": "Rapikan monitor.", '
+        '"recommended_exercise": "Core & Spine Stability 15 menit."}'
+    )
+
+    def _explode(_prompt: str):
+        raise TimeoutError("deepseek timeout")
+
+    def _ok(_prompt: str):
+        return ai_text
+
+    with _both_keys("dummy-key"), _mock_deepseek_call(_explode), _mock_gemini_call(_ok):
+        result = llm_coach.generate_coach_advice(_payload())
+    assert result.source == "ai"
+    assert result.evaluation == "Dari Gemini."
 
 
 

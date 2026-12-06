@@ -1,7 +1,8 @@
-"""Endpoint Fitur 5 — AI Ergonomic Coach (Gemini 2.5 Flash + rule-based fallback).
+"""Endpoint Fitur 5 — AI Ergonomic Coach (DeepSeek/Gemini + rule-based fallback).
 
-POST /api/ai-coach : terima ringkasan angka sesi/skrining, coba Gemini 2.5 Flash,
-dan selalu mengembalikan 3 poin saran (evaluation, desk_fix, recommended_exercise).
+POST /api/ai-coach : terima ringkasan angka sesi/skrining, coba DeepSeek dulu
+(DEEPSEEK_API_KEY), lalu Gemini 2.5 Flash (GEMINI_API_KEY), dan selalu
+mengembalikan 3 poin saran (evaluation, desk_fix, recommended_exercise).
 Gagal LLM apa pun otomatis jatuh ke rule-based fallback tanpa HTTP 500.
 """
 
@@ -27,10 +28,11 @@ router = APIRouter(prefix="/api/ai-coach", tags=["AI Coach"])
     description=(
         "Menerima ringkasan angka sesi/skrining (sitting_hours, good_posture_pct, "
         "slouch_count, pain_scale, weekly_met) dan mengembalikan 3 poin saran: "
-        "evaluation, desk_fix, recommended_exercise. Dicoba dulu lewat Gemini 2.5 "
-        "Flash (GEMINI_API_KEY); jika API key kosong, timeout, rate limit, atau "
-        "respons tidak valid, otomatis memakai rule-based fallback dengan "
-        "source=fallback sehingga tidak pernah mengembalikan HTTP 500."
+        "evaluation, desk_fix, recommended_exercise. Dicoba dulu lewat DeepSeek "
+        "(DEEPSEEK_API_KEY), lalu Gemini 2.5 Flash (GEMINI_API_KEY); jika API key "
+        "kosong, timeout, rate limit, atau respons tidak valid, otomatis memakai "
+        "rule-based fallback dengan source=fallback sehingga tidak pernah "
+        "mengembalikan HTTP 500."
     ),
     responses={
         401: {"model": ErrorResponse, "description": "Token tidak ada, tidak valid, atau kedaluwarsa"},

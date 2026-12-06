@@ -19,6 +19,7 @@ logger = logging.getLogger("ergopulse")
 
 GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_TIMEOUT_MS = 8000
+DEEPSEEK_TIMEOUT_S = 60.0  # relay penjual butuh ~9-30 detik (model reasoning); 30 detik terbukti terlalu mepet
 
 try:  # SDK opsional: tanpa paket ini endpoint tetap hidup via rule-based fallback.
     from google import genai
@@ -26,6 +27,11 @@ try:  # SDK opsional: tanpa paket ini endpoint tetap hidup via rule-based fallba
 except Exception:  # pragma: no cover - hanya saat google-genai tidak terpasang
     genai = None
     genai_types = None
+
+try:  # httpx ikut terpasang bersama fastapi[standard] (dipakai TestClient).
+    import httpx
+except Exception:  # pragma: no cover - hanya saat httpx tidak terpasang
+    httpx = None
 
 _PROMPT_TEMPLATE = """Anda adalah ErgoCoach, pelatih ergonomi untuk mahasiswa dan pekerja kantoran \
 yang bekerja di depan laptop. Analisis ringkasan angka pengguna berikut:
@@ -46,6 +52,11 @@ Energizer Cardio Break, atau Core & Spine Stability, beserta durasi dan alasanny
 def is_gemini_ready() -> bool:
     """True jika SDK terpasang dan GEMINI_API_KEY terisi."""
     return genai is not None and bool(settings.gemini_api_key)
+
+
+def is_deepseek_ready() -> bool:
+    """True jika DEEPSEEK_API_KEY terisi (endpoint OpenAI-compatible via httpx)."""
+    return httpx is not None and bool(settings.deepseek_api_key)
 
 
 def _build_prompt(payload: CoachRequest) -> str:
@@ -85,6 +96,31 @@ def _call_gemini(prompt: str) -> str:
     text = (response.text or "").strip()
     if not text:
         raise ValueError("Respons Gemini kosong")
+    return text
+
+
+def _call_deepseek(prompt: str) -> str:
+    """Panggil endpoint OpenAI-compatible DeepSeek; kembalikan teks JSON mentah (bisa exception)."""
+    if httpx is None:
+        raise RuntimeError("Paket httpx tidak tersedia")
+    response = httpx.post(
+        f"{settings.deepseek_base_url}/chat/completions",
+        headers={
+            "Authorization": f"Bearer {settings.deepseek_api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": settings.deepseek_model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.4,
+        },
+        timeout=DEEPSEEK_TIMEOUT_S,
+    )
+    response.raise_for_status()
+    data = response.json()
+    text = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+    if not text:
+        raise ValueError("Respons DeepSeek kosong")
     return text
 
 
@@ -179,15 +215,19 @@ def rule_based_fallback(payload: CoachRequest) -> CoachResponse:
 
 
 def generate_coach_advice(payload: CoachRequest) -> CoachResponse:
-    """Selalu mengembalikan saran: Gemini dulu, gagal apa pun -> rule-based fallback."""
-    if not is_gemini_ready():
-        return rule_based_fallback(payload)
-    try:
-        text = _call_gemini(_build_prompt(payload))
-        return _parse_ai_response(text)
-    except Exception:
-        logger.warning(
-            "Gemini gagal, memakai rule-based fallback.", exc_info=True
-        )
-        return rule_based_fallback(payload)
+    """Selalu mengembalikan saran: DeepSeek (jika dikonfigurasi) -> Gemini -> fallback."""
+    providers = (
+        ("DeepSeek", is_deepseek_ready, _call_deepseek),
+        ("Gemini", is_gemini_ready, _call_gemini),
+    )
+    for label, ready, call in providers:
+        if not ready():
+            continue
+        try:
+            return _parse_ai_response(call(_build_prompt(payload)))
+        except Exception:
+            logger.warning(
+                "%s gagal, lanjut ke provider berikutnya.", label, exc_info=True
+            )
+    return rule_based_fallback(payload)
 
