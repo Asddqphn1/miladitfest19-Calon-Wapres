@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   ClipboardList,
   Flame,
@@ -25,6 +26,23 @@ export function WorkspacePage() {
   const goodPosturePct = useAppStore((state) => state.good_posture_pct);
   const slouchCount = useAppStore((state) => state.slouch_count);
   const lastFocusSession = useAppStore((state) => state.lastFocusSession);
+  const timerStatus = useAppStore((state) => state.timerState.status);
+  const postureStatus = useAppStore((state) => state.postureStatus);
+
+  useEffect(() => {
+    const defaultTitle = 'ErgoPulse — Smart Ergonomic Study & Work Companion';
+    if (timerStatus === 'BREAK_ACTIVE') {
+      document.title = '🔔 WAKTUNYA BREAK! — ErgoPulse';
+    } else if (postureStatus === 'SLOUCHING') {
+      document.title = '⚠️ TEGAKKAN POSTUR! — ErgoPulse';
+    } else {
+      document.title = defaultTitle;
+    }
+
+    return () => {
+      document.title = defaultTitle;
+    };
+  }, [postureStatus, timerStatus]);
 
   const latestAssessment = useLbpStore((state) => state.latestAssessment);
   const assessment = resolveOwnAssessment(latestAssessment, user?.id);

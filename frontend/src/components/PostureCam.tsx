@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { playPostureChime, resetAudioCooldown, unlockAudio } from '@/lib/audioAlert';
+import { createBackgroundTicker } from '@/lib/backgroundTicker';
 import {
   notifyPostureSlouch,
   requestDesktopNotificationPermission,
@@ -98,13 +99,32 @@ async function createLocalPoseLandmarker(): Promise<PoseLandmarker> {
   }
 }
 
+interface ImageCaptureLike {
+  grabFrame: () => Promise<ImageBitmap>;
+}
+
+function createImageCaptureForStream(stream: MediaStream): ImageCaptureLike | null {
+  if (typeof window === 'undefined') return null;
+  const Ctor = (window as unknown as { ImageCapture?: new (track: MediaStreamTrack) => ImageCaptureLike })
+    .ImageCapture;
+  const track = stream.getVideoTracks()[0];
+  if (!Ctor || !track) return null;
+  try {
+    return new Ctor(track);
+  } catch {
+    return null;
+  }
+}
+
 export function PostureCam() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const imageCaptureRef = useRef<ImageCaptureLike | null>(null);
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const rafIdRef = useRef<number | null>(null);
-  const bgIntervalIdRef = useRef<number | null>(null);
+  const bgTickerDisposeRef = useRef<(() => void) | null>(null);
+  const isBgStepBusyRef = useRef(false);
   const isMountedRef = useRef(true);
 
   const lastInferTimeRef = useRef(0);
@@ -150,14 +170,16 @@ export function PostureCam() {
       window.cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
-    if (bgIntervalIdRef.current !== null) {
-      window.clearInterval(bgIntervalIdRef.current);
-      bgIntervalIdRef.current = null;
+    if (bgTickerDisposeRef.current !== null) {
+      bgTickerDisposeRef.current();
+      bgTickerDisposeRef.current = null;
     }
+    isBgStepBusyRef.current = false;
   }, []);
 
   const stopCameraResources = useCallback((nextStatus: PostureStatus = 'IDLE') => {
     clearDetectionSchedulers();
+    imageCaptureRef.current = null;
 
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
@@ -218,10 +240,9 @@ export function PostureCam() {
             setPostureStatus('SLOUCHING');
             incrementSlouchCount();
           }
-          const played = playPostureChime(state.isAudioMuted);
-          if (played) {
-            notifyPostureSlouch();
-          }
+          playPostureChime(state.isAudioMuted);
+          // Banner Notifikasi Desktop tetap dipanggil meski audio di-mute.
+          notifyPostureSlouch();
         } else if (state.postureStatus !== 'GOOD' && state.postureStatus !== 'SLOUCHING') {
           setPostureStatus('GOOD');
         }
@@ -236,31 +257,21 @@ export function PostureCam() {
     [incrementSlouchCount, recordPostureSample, setPostureStatus],
   );
 
-  const processPoseStep = useCallback(
-    (isBackground: boolean) => {
-      if (!isMountedRef.current || !streamRef.current) {
-        return;
-      }
-
-      const videoEl = videoRef.current;
-      const canvasEl = canvasRef.current;
+  const analyzePoseSource = useCallback(
+    (source: HTMLVideoElement | ImageBitmap, isBackground: boolean) => {
       const landmarker = landmarkerRef.current;
-
-      if (!videoEl || !landmarker || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
+      const canvasEl = canvasRef.current;
+      if (!isMountedRef.current || !streamRef.current || !landmarker) {
         return;
-      }
-
-      if (videoEl.paused) {
-        void videoEl.play().catch(() => undefined);
       }
 
       const wallNowMs = Date.now();
       const perfNowMs = performance.now();
 
-      if (!isBackground && canvasEl) {
-        if (canvasEl.width !== videoEl.videoWidth || canvasEl.height !== videoEl.videoHeight) {
-          canvasEl.width = videoEl.videoWidth;
-          canvasEl.height = videoEl.videoHeight;
+      if (!isBackground && canvasEl && source instanceof HTMLVideoElement) {
+        if (canvasEl.width !== source.videoWidth || canvasEl.height !== source.videoHeight) {
+          canvasEl.width = source.videoWidth;
+          canvasEl.height = source.videoHeight;
         }
       }
 
@@ -283,7 +294,7 @@ export function PostureCam() {
 
       let primaryPoseLandmarks;
       try {
-        const detection = landmarker.detectForVideo(videoEl, monotonicTs);
+        const detection = landmarker.detectForVideo(source, monotonicTs);
         primaryPoseLandmarks = detection.landmarks?.[0];
       } catch {
         return;
@@ -407,6 +418,44 @@ export function PostureCam() {
     [handleSlouchEvaluation, setCalibration, setPostureStatus],
   );
 
+  const processBackgroundPoseStep = useCallback(async () => {
+    if (!isMountedRef.current || !streamRef.current || isBgStepBusyRef.current) {
+      return;
+    }
+
+    const videoEl = videoRef.current;
+    const landmarker = landmarkerRef.current;
+    if (!videoEl || !landmarker || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
+      return;
+    }
+
+    isBgStepBusyRef.current = true;
+    try {
+      const imageCapture = imageCaptureRef.current;
+      if (imageCapture) {
+        let bitmap: ImageBitmap | null = null;
+        try {
+          // Ambil frame segar langsung dari hardware track agar tidak terhenti
+          // saat browser membekukan <video> di background tab.
+          bitmap = await imageCapture.grabFrame();
+          analyzePoseSource(bitmap, true);
+          return;
+        } catch {
+          // Fallback ke elemen video bila grabFrame sementara gagal
+        } finally {
+          bitmap?.close();
+        }
+      }
+
+      if (videoEl.paused) {
+        void videoEl.play().catch(() => undefined);
+      }
+      analyzePoseSource(videoEl, true);
+    } finally {
+      isBgStepBusyRef.current = false;
+    }
+  }, [analyzePoseSource]);
+
   const runPoseFrameLoop = useCallback(
     (now: number) => {
       if (!isMountedRef.current || !streamRef.current || document.hidden) {
@@ -420,10 +469,19 @@ export function PostureCam() {
         return;
       }
 
+      const videoEl = videoRef.current;
+      if (!videoEl || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
+        return;
+      }
+
+      if (videoEl.paused) {
+        void videoEl.play().catch(() => undefined);
+      }
+
       lastInferTimeRef.current = now;
-      processPoseStep(false);
+      analyzePoseSource(videoEl, false);
     },
-    [processPoseStep],
+    [analyzePoseSource],
   );
 
   const startActiveDetectionLoop = useCallback(() => {
@@ -431,15 +489,15 @@ export function PostureCam() {
     if (!isMountedRef.current || !streamRef.current) return;
 
     if (document.hidden) {
-      // Background tab: jalankan deteksi 2 FPS (500ms) tanpa menggambar canvas
-      bgIntervalIdRef.current = window.setInterval(() => {
-        processPoseStep(true);
+      // Background tab: Web Worker 2 FPS (500ms) tanpa throttling tab + ImageCapture
+      bgTickerDisposeRef.current = createBackgroundTicker(() => {
+        void processBackgroundPoseStep();
       }, BACKGROUND_FRAME_INTERVAL_MS);
     } else {
       // Foreground tab: jalankan via requestAnimationFrame (~10 FPS) + gambar canvas
       rafIdRef.current = window.requestAnimationFrame(runPoseFrameLoop);
     }
-  }, [clearDetectionSchedulers, processPoseStep, runPoseFrameLoop]);
+  }, [clearDetectionSchedulers, processBackgroundPoseStep, runPoseFrameLoop]);
 
   const startCamera = useCallback(async () => {
     if (isInitializingCam || isCameraActive) return;
@@ -482,6 +540,7 @@ export function PostureCam() {
       }
 
       streamRef.current = stream;
+      imageCaptureRef.current = createImageCaptureForStream(stream);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
@@ -588,19 +647,17 @@ export function PostureCam() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [setPostureStatus, setSimulatedPostureMode, stopCameraResources]);
 
-  // Loop simulasi saat Simulated Posture Mode aktif (pakai Date.now() agar akurat di background)
+  // Loop simulasi saat Simulated Posture Mode aktif (pakai Web Worker ticker + Date.now() di background)
   useEffect(() => {
     if (!isSimulatedPostureMode) return;
 
-    const timerId = window.setInterval(() => {
+    return createBackgroundTicker(() => {
       const wallNowMs = Date.now();
       const slouching = simulatedPosture === 'SLOUCHING';
       setLiveAngleDeg(slouching ? 56 : 82);
       setLiveFps(document.hidden ? 2 : 10);
       handleSlouchEvaluation(wallNowMs, slouching);
     }, 500);
-
-    return () => window.clearInterval(timerId);
   }, [handleSlouchEvaluation, isSimulatedPostureMode, simulatedPosture]);
 
   // Wajib matikan kamera & rilis PoseLandmarker saat komponen unmount / pindah halaman

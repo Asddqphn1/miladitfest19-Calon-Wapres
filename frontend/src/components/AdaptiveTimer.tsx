@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Pause, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { Bell, BellOff, BellRing, Clock, Pause, Play, RotateCcw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import breakReminderSvgUrl from '@/assets/break-reminder-interactive-fix.svg?url';
 import { Badge } from '@/components/ui/badge';
@@ -7,9 +7,15 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { playBreakBellChime, unlockAudio } from '@/lib/audioAlert';
+import { createBackgroundTicker } from '@/lib/backgroundTicker';
 import {
+  dismissFocusBreakNotification,
+  getDesktopNotificationPermission,
   notifyFocusBreakReady,
   requestDesktopNotificationPermission,
+  sendTestDesktopNotification,
+  subscribeNotificationPermission,
+  type DesktopNotificationPermission,
 } from '@/lib/browserNotification';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/useAppStore';
@@ -35,6 +41,27 @@ export function AdaptiveTimer() {
   const triggerActiveBreak = useAppStore((state) => state.triggerActiveBreak);
 
   const [remainingMs, setRemainingMs] = useState(() => timerState.targetDurationMs);
+  const [notifPermission, setNotifPermission] = useState<DesktopNotificationPermission>(() =>
+    getDesktopNotificationPermission(),
+  );
+
+  useEffect(() => {
+    const syncPermission = () => {
+      setNotifPermission(getDesktopNotificationPermission());
+    };
+    const unsubscribe = subscribeNotificationPermission(setNotifPermission);
+    document.addEventListener('visibilitychange', syncPermission);
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', syncPermission);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (timerState.status !== 'BREAK_ACTIVE') {
+      dismissFocusBreakNotification();
+    }
+  }, [timerState.status]);
 
   useEffect(() => {
     const syncRemaining = () => {
@@ -83,7 +110,7 @@ export function AdaptiveTimer() {
       return;
     }
 
-    const intervalId = window.setInterval(syncRemaining, 200);
+    const stopTicker = createBackgroundTicker(syncRemaining, 250);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         syncRemaining();
@@ -92,7 +119,7 @@ export function AdaptiveTimer() {
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      window.clearInterval(intervalId);
+      stopTicker();
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [
@@ -149,7 +176,7 @@ export function AdaptiveTimer() {
 
   const handleStartOrResume = () => {
     void unlockAudio();
-    requestDesktopNotificationPermission();
+    void requestDesktopNotificationPermission();
     startTimer();
   };
 
@@ -160,9 +187,34 @@ export function AdaptiveTimer() {
 
   const handleManualBreakPreview = () => {
     void unlockAudio();
-    requestDesktopNotificationPermission();
+    void requestDesktopNotificationPermission();
     triggerActiveBreak();
     playBreakBellChime(isAudioMuted);
+  };
+
+  const handleEnableOrTestBanner = async () => {
+    void unlockAudio();
+    const permission = await requestDesktopNotificationPermission();
+    setNotifPermission(permission);
+
+    if (permission === 'granted') {
+      const sent = sendTestDesktopNotification();
+      if (sent) {
+        toast.success('Banner Notifikasi Desktop dikirim! Cek pojok kanan bawah layar Anda.');
+      } else {
+        toast.info('Izin notifikasi aktif, tetapi browser membatasi pratinjau banner saat ini.');
+      }
+      return;
+    }
+
+    if (permission === 'denied') {
+      toast.error(
+        'Izin notifikasi diblokir browser. Buka ikon pengaturan di sebelah kiri URL lalu ubah Notifications menjadi Allow.',
+      );
+      return;
+    }
+
+    toast.info('Pilih "Allow / Izinkan" pada popup browser agar banner muncul saat pindah tab.');
   };
 
   return (
@@ -271,6 +323,61 @@ export function AdaptiveTimer() {
               </Button>
             </div>
           </div>
+        </div>
+
+        {/* Status & Uji Banner Notifikasi Desktop (OS Notification) */}
+        <div
+          className={cn(
+            'flex flex-col gap-3 rounded-xl border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between',
+            notifPermission === 'granted'
+              ? 'border-[#CFE1DA] bg-mint-tint text-ink'
+              : notifPermission === 'denied'
+                ? 'border-amber-200 bg-amber-50/80 text-amber-900'
+                : 'border-line bg-surface text-ink-secondary',
+          )}
+        >
+          <div className="flex items-start gap-2.5">
+            {notifPermission === 'granted' ? (
+              <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-sage" />
+            ) : notifPermission === 'denied' ? (
+              <BellOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            ) : (
+              <Bell className="mt-0.5 h-4 w-4 shrink-0 text-sage" />
+            )}
+            <div className="space-y-0.5">
+              <p className="font-semibold text-ink">
+                {notifPermission === 'granted'
+                  ? 'Banner Notifikasi Desktop (OS) Aktif'
+                  : notifPermission === 'denied'
+                    ? 'Banner Notifikasi Desktop Diblokir Browser'
+                    : notifPermission === 'unsupported'
+                      ? 'Browser Tidak Mendukung Notifikasi Desktop'
+                      : 'Aktifkan Banner Notifikasi Desktop untuk Tab Lain'}
+              </p>
+              <p className="leading-relaxed text-ink-secondary">
+                {notifPermission === 'granted'
+                  ? 'Saat waktu Break tiba atau postur membungkuk di tab lain, banner notifikasi OS akan muncul di layar Anda.'
+                  : notifPermission === 'denied'
+                    ? 'Klik ikon gembok/pengaturan di kiri address bar browser → set Notifications ke Allow, lalu muat ulang halaman.'
+                    : notifPermission === 'unsupported'
+                      ? 'Gunakan Chrome, Edge, atau Firefox versi terbaru untuk menampilkan banner notifikasi di luar tab.'
+                      : 'Browser memblokir popup di tab lain kecuali izin Notifikasi Desktop diaktifkan.'}
+              </p>
+            </div>
+          </div>
+
+          {notifPermission !== 'unsupported' && notifPermission !== 'denied' && (
+            <Button
+              type="button"
+              size="sm"
+              variant={notifPermission === 'granted' ? 'outline' : 'default'}
+              className="shrink-0 bg-canvas"
+              onClick={() => void handleEnableOrTestBanner()}
+            >
+              <BellRing className="h-3.5 w-3.5" />
+              {notifPermission === 'granted' ? 'Uji Banner' : 'Izinkan Banner'}
+            </Button>
+          )}
         </div>
 
         {/* Bar Akumulasi Duduk Harian */}
