@@ -5,7 +5,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { playBreakBellChime, unlockAudioContext } from '@/lib/audioAlert';
+import { playBreakBellChime, unlockAudio } from '@/lib/audioAlert';
+import {
+  notifyFocusBreakReady,
+  requestDesktopNotificationPermission,
+} from '@/lib/browserNotification';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/useAppStore';
 import {
@@ -50,6 +54,7 @@ export function AdaptiveTimer() {
       if (current.status === 'RUNNING' && nextRemaining === 0) {
         triggerActiveBreak();
         playBreakBellChime(useAppStore.getState().isAudioMuted);
+        notifyFocusBreakReady();
         toast.info('Waktunya Active Break! Mari lakukan peregangan sejenak.');
       }
     };
@@ -124,8 +129,9 @@ export function AdaptiveTimer() {
     }
   })();
 
-  const handleStartOrResume = async () => {
-    await unlockAudioContext();
+  const handleStartOrResume = () => {
+    void unlockAudio();
+    requestDesktopNotificationPermission();
     startTimer();
   };
 
@@ -134,8 +140,9 @@ export function AdaptiveTimer() {
     toast.info('Timer fokus direset ke durasi awal.');
   };
 
-  const handleManualBreakPreview = async () => {
-    await unlockAudioContext();
+  const handleManualBreakPreview = () => {
+    void unlockAudio();
+    requestDesktopNotificationPermission();
     triggerActiveBreak();
     playBreakBellChime(isAudioMuted);
   };
@@ -156,7 +163,7 @@ export function AdaptiveTimer() {
         </div>
 
         {demoMode && (
-          <Badge className="border-violet-200 bg-violet-50 text-violet-700">
+          <Badge variant="warning">
             <Sparkles className="h-3.5 w-3.5" />
             Demo Mode: 15 dtk
           </Badge>
@@ -218,7 +225,7 @@ export function AdaptiveTimer() {
                 <Button
                   type="button"
                   disabled={timerState.status === 'BREAK_ACTIVE'}
-                  onClick={() => void handleStartOrResume()}
+                  onClick={handleStartOrResume}
                 >
                   <Play className="h-4 w-4" />
                   {timerState.status === 'PAUSED' ? 'Lanjutkan' : 'Mulai Fokus'}
@@ -239,7 +246,7 @@ export function AdaptiveTimer() {
                 type="button"
                 variant="secondary"
                 disabled={timerState.status === 'BREAK_ACTIVE'}
-                onClick={() => void handleManualBreakPreview()}
+                onClick={handleManualBreakPreview}
               >
                 <Sparkles className="h-4 w-4" />
                 Active Break Sekarang

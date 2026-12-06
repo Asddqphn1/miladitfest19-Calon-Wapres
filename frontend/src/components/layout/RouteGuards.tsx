@@ -9,7 +9,7 @@ interface RouteGuardProps {
 
 function AuthLoadingScreen() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-canvas px-4">
       <Loader2 className="h-7 w-7 animate-spin text-teal-600" />
       <p className="text-sm font-medium text-slate-600">Memverifikasi sesi ErgoPulse...</p>
     </div>
