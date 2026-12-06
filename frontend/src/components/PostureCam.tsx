@@ -17,7 +17,11 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { playPostureChime, resetAudioCooldown, unlockAudioContext } from '@/lib/audioAlert';
+import { playPostureChime, resetAudioCooldown, unlockAudio } from '@/lib/audioAlert';
+import {
+  notifyPostureSlouch,
+  requestDesktopNotificationPermission,
+} from '@/lib/browserNotification';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/useAppStore';
 import type { PostureStatus } from '@/types';
@@ -31,7 +35,8 @@ import {
   SLOUCH_DEBOUNCE_MS,
 } from '@/utils/postureGeometry';
 
-const FRAME_INTERVAL_MS = 100; // ~10 FPS untuk menjaga CPU <30%
+const FRAME_INTERVAL_MS = 100; // ~10 FPS di tab aktif untuk menjaga CPU <30%
+const BACKGROUND_FRAME_INTERVAL_MS = 500; // 2 FPS di background tab via setInterval
 const UI_METRICS_SYNC_MS = 250;
 const MEDIAPIPE_WASM_BASE_PATH = '/mediapipe/wasm';
 const POSE_MODEL_ASSET_PATH = '/mediapipe/pose_landmarker_lite.task';
@@ -99,6 +104,7 @@ export function PostureCam() {
   const streamRef = useRef<MediaStream | null>(null);
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const rafIdRef = useRef<number | null>(null);
+  const bgIntervalIdRef = useRef<number | null>(null);
   const isMountedRef = useRef(true);
 
   const lastInferTimeRef = useRef(0);
@@ -139,11 +145,19 @@ export function PostureCam() {
   const toggleAudioMuted = useAppStore((state) => state.toggleAudioMuted);
   const setSimulatedPostureMode = useAppStore((state) => state.setSimulatedPostureMode);
 
-  const stopCameraResources = useCallback((nextStatus: PostureStatus = 'IDLE') => {
+  const clearDetectionSchedulers = useCallback(() => {
     if (rafIdRef.current !== null) {
       window.cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
+    if (bgIntervalIdRef.current !== null) {
+      window.clearInterval(bgIntervalIdRef.current);
+      bgIntervalIdRef.current = null;
+    }
+  }, []);
+
+  const stopCameraResources = useCallback((nextStatus: PostureStatus = 'IDLE') => {
+    clearDetectionSchedulers();
 
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
@@ -181,22 +195,22 @@ export function PostureCam() {
       setCalibrationCountdownSec(0);
       setPostureStatus(nextStatus);
     }
-  }, [setPostureStatus]);
+  }, [clearDetectionSchedulers, setPostureStatus]);
 
   const handleSlouchEvaluation = useCallback(
-    (now: number, isSlouching: boolean) => {
+    (wallNowMs: number, isSlouching: boolean) => {
       const state = useAppStore.getState();
 
-      if (now - lastSampleRecordedAtRef.current >= 1000) {
-        lastSampleRecordedAtRef.current = now;
+      if (wallNowMs - lastSampleRecordedAtRef.current >= 1000) {
+        lastSampleRecordedAtRef.current = wallNowMs;
         recordPostureSample(!isSlouching);
       }
 
       if (isSlouching) {
         if (slouchStartRef.current === null) {
-          slouchStartRef.current = now;
+          slouchStartRef.current = wallNowMs;
         }
-        const elapsedMs = now - slouchStartRef.current;
+        const elapsedMs = wallNowMs - slouchStartRef.current;
         setSlouchHoldSec(Math.min(5, Number((elapsedMs / 1000).toFixed(1))));
 
         if (elapsedMs >= SLOUCH_DEBOUNCE_MS) {
@@ -204,7 +218,10 @@ export function PostureCam() {
             setPostureStatus('SLOUCHING');
             incrementSlouchCount();
           }
-          playPostureChime(state.isAudioMuted);
+          const played = playPostureChime(state.isAudioMuted);
+          if (played) {
+            notifyPostureSlouch();
+          }
         } else if (state.postureStatus !== 'GOOD' && state.postureStatus !== 'SLOUCHING') {
           setPostureStatus('GOOD');
         }
@@ -219,15 +236,9 @@ export function PostureCam() {
     [incrementSlouchCount, recordPostureSample, setPostureStatus],
   );
 
-  const runPoseFrameLoop = useCallback(
-    (now: number) => {
+  const processPoseStep = useCallback(
+    (isBackground: boolean) => {
       if (!isMountedRef.current || !streamRef.current) {
-        return;
-      }
-
-      rafIdRef.current = window.requestAnimationFrame(runPoseFrameLoop);
-
-      if (now - lastInferTimeRef.current < FRAME_INTERVAL_MS) {
         return;
       }
 
@@ -235,32 +246,39 @@ export function PostureCam() {
       const canvasEl = canvasRef.current;
       const landmarker = landmarkerRef.current;
 
-      if (!videoEl || !canvasEl || !landmarker || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
+      if (!videoEl || !landmarker || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
         return;
       }
 
-      lastInferTimeRef.current = now;
+      if (videoEl.paused) {
+        void videoEl.play().catch(() => undefined);
+      }
 
-      if (canvasEl.width !== videoEl.videoWidth || canvasEl.height !== videoEl.videoHeight) {
-        canvasEl.width = videoEl.videoWidth;
-        canvasEl.height = videoEl.videoHeight;
+      const wallNowMs = Date.now();
+      const perfNowMs = performance.now();
+
+      if (!isBackground && canvasEl) {
+        if (canvasEl.width !== videoEl.videoWidth || canvasEl.height !== videoEl.videoHeight) {
+          canvasEl.width = videoEl.videoWidth;
+          canvasEl.height = videoEl.videoHeight;
+        }
       }
 
       // Hitung FPS aktual tiap 1 detik
       if (fpsWindowStartRef.current === 0) {
-        fpsWindowStartRef.current = now;
+        fpsWindowStartRef.current = wallNowMs;
       }
       fpsCounterRef.current += 1;
-      if (now - fpsWindowStartRef.current >= 1000) {
+      if (wallNowMs - fpsWindowStartRef.current >= 1000) {
         const measuredFps = Math.round(
-          (fpsCounterRef.current * 1000) / (now - fpsWindowStartRef.current),
+          (fpsCounterRef.current * 1000) / (wallNowMs - fpsWindowStartRef.current),
         );
         setLiveFps(measuredFps);
         fpsCounterRef.current = 0;
-        fpsWindowStartRef.current = now;
+        fpsWindowStartRef.current = wallNowMs;
       }
 
-      const monotonicTs = Math.max(Math.floor(now), lastVideoTimestampRef.current + 1);
+      const monotonicTs = Math.max(Math.floor(perfNowMs), lastVideoTimestampRef.current + 1);
       lastVideoTimestampRef.current = monotonicTs;
 
       let primaryPoseLandmarks;
@@ -273,13 +291,13 @@ export function PostureCam() {
 
       const storeState = useAppStore.getState();
       const frame = evaluatePostureFrame(primaryPoseLandmarks, storeState.calibration);
-      const ctx = canvasEl.getContext('2d');
+      const ctx = !isBackground && canvasEl ? canvasEl.getContext('2d') : null;
 
       if (!frame.hasReliablePose) {
         if (lowLightStartRef.current === null) {
-          lowLightStartRef.current = now;
+          lowLightStartRef.current = wallNowMs;
         }
-        const darkDuration = now - lowLightStartRef.current;
+        const darkDuration = wallNowMs - lowLightStartRef.current;
         slouchStartRef.current = null;
 
         if (darkDuration >= LOW_LIGHT_DEBOUNCE_MS) {
@@ -289,13 +307,13 @@ export function PostureCam() {
           setSlouchHoldSec(0);
         }
 
-        if (ctx) {
+        if (ctx && canvasEl) {
           drawPostureOverlay(
             ctx,
             canvasEl.width,
             canvasEl.height,
             primaryPoseLandmarks,
-            storeState.postureStatus,
+            useAppStore.getState().postureStatus,
           );
         }
         return;
@@ -303,15 +321,16 @@ export function PostureCam() {
 
       lowLightStartRef.current = null;
 
-      // Exponential Moving Average agar pembacaan sudut stabil tidak berkedip liar
+      // Exponential Moving Average: lebih responsif di mode background 2 FPS
+      const emaAlpha = isBackground ? 0.75 : 0.35;
       const smoothed =
         smoothedAngleRef.current === null
           ? frame.angleDeg
-          : smoothedAngleRef.current * 0.65 + frame.angleDeg * 0.35;
+          : smoothedAngleRef.current * (1 - emaAlpha) + frame.angleDeg * emaAlpha;
       smoothedAngleRef.current = smoothed;
       const roundedAngle = Math.round(smoothed);
 
-      // Mode Kalibrasi 5 Detik
+      // Mode Kalibrasi 5 Detik berbasis Date.now()
       if (calibrationStartRef.current !== null) {
         calibrationSamplesRef.current.push({
           angleDeg: roundedAngle,
@@ -319,19 +338,19 @@ export function PostureCam() {
           shoulderWidth: frame.shoulderWidth,
         });
 
-        const elapsedCalib = now - calibrationStartRef.current;
+        const elapsedCalib = wallNowMs - calibrationStartRef.current;
         const remainingSec = Math.max(
           0,
           Math.ceil((CALIBRATION_DURATION_MS - elapsedCalib) / 1000),
         );
 
-        if (now - lastUiSyncRef.current >= UI_METRICS_SYNC_MS) {
-          lastUiSyncRef.current = now;
+        if (wallNowMs - lastUiSyncRef.current >= UI_METRICS_SYNC_MS) {
+          lastUiSyncRef.current = wallNowMs;
           setLiveAngleDeg(roundedAngle);
           setCalibrationCountdownSec(remainingSec);
         }
 
-        if (ctx) {
+        if (ctx && canvasEl) {
           drawPostureOverlay(ctx, canvasEl.width, canvasEl.height, primaryPoseLandmarks, 'CALIBRATING');
         }
 
@@ -368,14 +387,14 @@ export function PostureCam() {
       }
 
       const slouchNow = isPostureSlouching(roundedAngle, storeState.calibration);
-      handleSlouchEvaluation(now, slouchNow);
+      handleSlouchEvaluation(wallNowMs, slouchNow);
 
-      if (now - lastUiSyncRef.current >= UI_METRICS_SYNC_MS) {
-        lastUiSyncRef.current = now;
+      if (wallNowMs - lastUiSyncRef.current >= UI_METRICS_SYNC_MS) {
+        lastUiSyncRef.current = wallNowMs;
         setLiveAngleDeg(roundedAngle);
       }
 
-      if (ctx) {
+      if (ctx && canvasEl) {
         drawPostureOverlay(
           ctx,
           canvasEl.width,
@@ -388,10 +407,45 @@ export function PostureCam() {
     [handleSlouchEvaluation, setCalibration, setPostureStatus],
   );
 
+  const runPoseFrameLoop = useCallback(
+    (now: number) => {
+      if (!isMountedRef.current || !streamRef.current || document.hidden) {
+        rafIdRef.current = null;
+        return;
+      }
+
+      rafIdRef.current = window.requestAnimationFrame(runPoseFrameLoop);
+
+      if (now - lastInferTimeRef.current < FRAME_INTERVAL_MS) {
+        return;
+      }
+
+      lastInferTimeRef.current = now;
+      processPoseStep(false);
+    },
+    [processPoseStep],
+  );
+
+  const startActiveDetectionLoop = useCallback(() => {
+    clearDetectionSchedulers();
+    if (!isMountedRef.current || !streamRef.current) return;
+
+    if (document.hidden) {
+      // Background tab: jalankan deteksi 2 FPS (500ms) tanpa menggambar canvas
+      bgIntervalIdRef.current = window.setInterval(() => {
+        processPoseStep(true);
+      }, BACKGROUND_FRAME_INTERVAL_MS);
+    } else {
+      // Foreground tab: jalankan via requestAnimationFrame (~10 FPS) + gambar canvas
+      rafIdRef.current = window.requestAnimationFrame(runPoseFrameLoop);
+    }
+  }, [clearDetectionSchedulers, processPoseStep, runPoseFrameLoop]);
+
   const startCamera = useCallback(async () => {
     if (isInitializingCam || isCameraActive) return;
 
-    await unlockAudioContext();
+    void unlockAudio();
+    requestDesktopNotificationPermission();
     setCameraErrorMessage(null);
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -436,9 +490,9 @@ export function PostureCam() {
       setSimulatedPostureMode(false);
       setIsCameraActive(true);
       setPostureStatus('GOOD');
-      toast.success('AI Posture Guard aktif (100% lokal di browser).');
+      toast.success('AI Posture Guard aktif (100% lokal di browser, tetap aktif di background tab).');
 
-      rafIdRef.current = window.requestAnimationFrame(runPoseFrameLoop);
+      startActiveDetectionLoop();
     } catch (error) {
       stopCameraResources('CAMERA_DENIED');
       const friendlyMessage = mapMediaErrorMessage(error);
@@ -452,14 +506,14 @@ export function PostureCam() {
   }, [
     isCameraActive,
     isInitializingCam,
-    runPoseFrameLoop,
     setPostureStatus,
     setSimulatedPostureMode,
+    startActiveDetectionLoop,
     stopCameraResources,
   ]);
 
-  const handleStartCalibration = useCallback(async () => {
-    await unlockAudioContext();
+  const handleStartCalibration = useCallback(() => {
+    void unlockAudio();
 
     if (isSimulatedPostureMode) {
       setCalibration({
@@ -480,13 +534,27 @@ export function PostureCam() {
     }
 
     calibrationSamplesRef.current = [];
-    calibrationStartRef.current = performance.now();
+    calibrationStartRef.current = Date.now();
     slouchStartRef.current = null;
     setSlouchHoldSec(0);
     setCalibrationCountdownSec(5);
     setPostureStatus('CALIBRATING');
     toast.info('Duduk tegak dan tatap layar selama 5 detik untuk kalibrasi.');
   }, [isCameraActive, isSimulatedPostureMode, setCalibration, setPostureStatus]);
+
+  // Mode Hybrid Foreground/Background: beralih rAF (~10 FPS) <-> setInterval (2 FPS, 500ms)
+  useEffect(() => {
+    if (!isCameraActive) return;
+
+    const handleVisibilityChange = () => {
+      startActiveDetectionLoop();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isCameraActive, startActiveDetectionLoop]);
 
   // Pintasan rahasia Ctrl+Shift+S untuk Simulated Posture Mode (cadangan demo panggung)
   useEffect(() => {
@@ -501,7 +569,8 @@ export function PostureCam() {
           setSimulatedPosture('GOOD');
           setLiveAngleDeg(82);
           setLiveFps(10);
-          void unlockAudioContext();
+          void unlockAudio();
+          requestDesktopNotificationPermission();
           toast.info('Simulated Posture Mode aktif (Ctrl+Shift+S untuk keluar).');
         } else {
           setSimulatedPostureMode(false);
@@ -519,17 +588,17 @@ export function PostureCam() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [setPostureStatus, setSimulatedPostureMode, stopCameraResources]);
 
-  // Loop simulasi saat Simulated Posture Mode aktif
+  // Loop simulasi saat Simulated Posture Mode aktif (pakai Date.now() agar akurat di background)
   useEffect(() => {
     if (!isSimulatedPostureMode) return;
 
     const timerId = window.setInterval(() => {
-      const now = performance.now();
+      const wallNowMs = Date.now();
       const slouching = simulatedPosture === 'SLOUCHING';
       setLiveAngleDeg(slouching ? 56 : 82);
-      setLiveFps(10);
-      handleSlouchEvaluation(now, slouching);
-    }, 250);
+      setLiveFps(document.hidden ? 2 : 10);
+      handleSlouchEvaluation(wallNowMs, slouching);
+    }, 500);
 
     return () => window.clearInterval(timerId);
   }, [handleSlouchEvaluation, isSimulatedPostureMode, simulatedPosture]);
@@ -539,10 +608,7 @@ export function PostureCam() {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      if (rafIdRef.current !== null) {
-        window.cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
+      clearDetectionSchedulers();
       if (streamRef.current) {
         for (const track of streamRef.current.getTracks()) {
           track.stop();
@@ -559,7 +625,7 @@ export function PostureCam() {
       }
       resetAudioCooldown();
     };
-  }, []);
+  }, [clearDetectionSchedulers]);
 
   const statusMeta = STATUS_BADGE_MAP[postureStatus];
   const isSlouchWarning = postureStatus === 'SLOUCHING';
@@ -599,7 +665,7 @@ export function PostureCam() {
             onClick={() => {
               // Klik ikon speaker adalah gesture pengguna: sekalian buka AudioContext
               // agar chime peringatan berikutnya tidak diblokir autoplay policy.
-              void unlockAudioContext();
+              void unlockAudio();
               toggleAudioMuted();
             }}
             aria-label={isAudioMuted ? 'Nyalakan suara pengingat' : 'Bisukan suara pengingat'}
@@ -824,7 +890,7 @@ export function PostureCam() {
             type="button"
             variant="secondary"
             disabled={(!isCameraActive && !isSimulatedPostureMode) || postureStatus === 'CALIBRATING'}
-            onClick={() => void handleStartCalibration()}
+            onClick={handleStartCalibration}
           >
             <Crosshair className="h-4 w-4" />
             {calibration ? 'Kalibrasi Ulang (5 dtk)' : 'Mulai Kalibrasi (5 dtk)'}

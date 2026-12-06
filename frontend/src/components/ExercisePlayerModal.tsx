@@ -193,7 +193,7 @@ export function ExercisePlayerModal({ exercise, onClose }: ExercisePlayerModalPr
               </Badge>
               <Badge variant="success">{exercise.met.toFixed(1)} MET</Badge>
               {demoMode && (
-                <Badge className="border-violet-200 bg-violet-50 text-violet-700">
+                <Badge variant="warning">
                   Demo Mode • 15 dtk
                 </Badge>
               )}

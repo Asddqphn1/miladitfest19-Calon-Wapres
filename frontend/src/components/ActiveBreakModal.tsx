@@ -249,7 +249,7 @@ export function ActiveBreakModal() {
                 Active Break • Peregangan Terpandu
               </Badge>
               {demoMode && (
-                <Badge className="border-violet-200 bg-violet-50 text-violet-700">
+                <Badge variant="warning">
                   Demo Mode (5 dtk/gerakan)
                 </Badge>
               )}

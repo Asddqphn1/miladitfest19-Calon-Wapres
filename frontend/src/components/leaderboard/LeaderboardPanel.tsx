@@ -200,7 +200,7 @@ export function LeaderboardPanel({
 
       <CardContent className="space-y-4">
         {isLocalFallback ? (
-          <div className="flex items-start gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs text-violet-800">
+          <div className="flex items-start gap-2 rounded-xl border border-highlight/70 bg-highlight-soft px-3.5 py-2.5 text-xs text-highlight-foreground">
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <p>
               Mode Demo Lokal: papan peringkat memuat data perangkat ini saja. Jalankan FastAPI +

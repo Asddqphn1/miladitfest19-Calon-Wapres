@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
-  <rect width="240" height="180" rx="20" fill="#F0FDFA" />
-  <circle cx="120" cy="94" r="64" fill="#CCFBF1" opacity="0.6" />
+  <rect width="240" height="180" rx="20" fill="#EDF5F2" />
+  <circle cx="120" cy="94" r="64" fill="#E6F0EC" />
   <!-- Lantai -->
-  <path d="M46 146h148" stroke="#CBD5E1" stroke-width="3" stroke-linecap="round" />
+  <path d="M46 146h148" stroke="#E3EAE7" stroke-width="3" stroke-linecap="round" />
   <!-- Figur posisi meja / cat-cow -->
-  <circle cx="164" cy="78" r="12" fill="#0D9488" />
+  <circle cx="164" cy="78" r="12" fill="#558B7B" />
   <!-- Punggung melengkung (Cat-Cow arch) -->
-  <path d="M84 96c22-24 52-24 72-12" stroke="#0D9488" stroke-width="11" stroke-linecap="round" />
+  <path d="M84 96c22-24 52-24 72-12" stroke="#558B7B" stroke-width="11" stroke-linecap="round" />
   <!-- Tangan menumpu ke depan -->
-  <path d="M150 88l4 56" stroke="#0F766E" stroke-width="8" stroke-linecap="round" />
+  <path d="M150 88l4 56" stroke="#3F7265" stroke-width="8" stroke-linecap="round" />
   <!-- Kaki berlutut -->
-  <path d="M84 98l-6 46h28" stroke="#0F172A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M84 98l-6 46h28" stroke="#1E2422" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
   <!-- Indikator gerak naik-turun tulang belakang -->
-  <path d="M120 44v18" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" />
-  <path d="M114 50l6-6 6 6" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M120 112v18" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 3" />
-  <path d="M114 124l6 6 6-6" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M120 44v18" stroke="#F7C948" stroke-width="2.5" stroke-linecap="round" />
+  <path d="M114 50l6-6 6 6" stroke="#F7C948" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M120 112v18" stroke="#558B7B" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 3" />
+  <path d="M114 124l6 6 6-6" stroke="#558B7B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

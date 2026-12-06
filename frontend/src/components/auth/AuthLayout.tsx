@@ -17,7 +17,7 @@ export function AuthLayout({ activeTab, title, description, children }: AuthLayo
   const { backendHealth, isCheckingHealth, refreshHealth } = useBackendHealth(true);
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-slate-50 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="flex min-h-screen flex-col justify-between bg-canvas px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto flex w-full max-w-md flex-col gap-5">
         <div className="flex flex-col items-center text-center">
           <div className="flex items-center gap-2.5">

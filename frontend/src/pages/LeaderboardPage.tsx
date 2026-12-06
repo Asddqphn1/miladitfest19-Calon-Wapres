@@ -188,7 +188,7 @@ export function LeaderboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-canvas">
       <TopNavbar />
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
@@ -202,7 +202,7 @@ export function LeaderboardPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {isDemoLocal ? (
-              <Badge className="border-violet-200 bg-violet-50 text-violet-700">
+              <Badge variant="warning">
                 Mode Demo Lokal
               </Badge>
             ) : null}

@@ -4,26 +4,41 @@
 
 @layer base {
   :root {
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 175 84% 32%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 166 76% 97%;
-    --secondary-foreground: 175 84% 26%;
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
-    --accent: 166 76% 97%;
-    --accent-foreground: 175 84% 26%;
-    --destructive: 347 77% 50%;
+    /* Palet Utama ErgoPulse (adaptasi referensi Sage Teal & Pale Mint) */
+    --color-canvas: #ffffff;
+    --color-card-surface: #f6f9f8;
+    --color-mint-tint: #edf5f2;
+    --color-mint-soft: #e6f0ec;
+    --color-primary: #558b7b;
+    --color-primary-hover: #3f7265;
+    --color-highlight: #f7c948;
+    --color-highlight-soft: #fef6db;
+    --color-text-primary: #1e2422;
+    --color-text-secondary: #596360;
+    --color-text-muted: #7e8885;
+    --color-border-subtle: #e3eae7;
+
+    /* Token shadcn/ui (HSL selaras palet target) */
+    --background: 0 0% 100%;          /* #FFFFFF */
+    --foreground: 160 9% 13%;         /* #1E2422 */
+    --card: 160 23% 97%;              /* #F6F9F8 */
+    --card-foreground: 160 9% 13%;    /* #1E2422 */
+    --popover: 0 0% 100%;             /* #FFFFFF */
+    --popover-foreground: 160 9% 13%; /* #1E2422 */
+    --primary: 162 24% 44%;           /* #558B7B */
+    --primary-foreground: 0 0% 100%;  /* #FFFFFF */
+    --secondary: 158 29% 94%;         /* #EDF5F2 */
+    --secondary-foreground: 165 29% 35%; /* #3F7265 */
+    --muted: 156 26% 92%;             /* #E6F0EC */
+    --muted-foreground: 162 4% 51%;   /* #7E8885 */
+    --accent: 156 26% 92%;            /* #E6F0EC */
+    --accent-foreground: 165 29% 35%; /* #3F7265 */
+    --destructive: 347 72% 48%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 175 84% 32%;
-    --radius: 0.75rem;
+    --border: 156 14% 90%;            /* #E3EAE7 */
+    --input: 156 14% 90%;             /* #E3EAE7 */
+    --ring: 162 24% 44%;              /* #558B7B */
+    --radius: 0.875rem;
   }
 
   * {
@@ -31,6 +46,15 @@
   }
 
   body {
-    @apply bg-slate-50 font-sans text-slate-900 antialiased;
+    background-color: var(--color-canvas);
+    color: var(--color-text-primary);
+    @apply font-sans antialiased;
   }
+}
+
+/* Hierarki permukaan 3-lapis ala desain referensi:
+   Canvas #FFFFFF -> Kartu #F6F9F8 -> Tile metrik internal #FFFFFF */
+.ergopulse-card .bg-slate-50\/70,
+.ergopulse-card .bg-slate-50\/60 {
+  background-color: #ffffff;
 }

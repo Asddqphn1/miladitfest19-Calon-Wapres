@@ -156,11 +156,11 @@ export function isPostureSlouching(
 }
 
 const STATUS_STROKE_COLORS: Record<PostureStatus, string> = {
-  IDLE: '#64748B',
-  CALIBRATING: '#0D9488',
-  GOOD: '#10B981',
-  SLOUCHING: '#F59E0B',
-  LOW_LIGHT: '#94A3B8',
+  IDLE: '#7E8885',
+  CALIBRATING: '#558B7B',
+  GOOD: '#3F7265',
+  SLOUCHING: '#F7C948',
+  LOW_LIGHT: '#9EA8A5',
   CAMERA_DENIED: '#E11D48',
 };
 
